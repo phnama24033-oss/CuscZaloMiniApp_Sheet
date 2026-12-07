@@ -83,9 +83,11 @@ export default function AdminPage() {
   const [editingInterestName, setEditingInterestName] = useState("");
   const [newWheelLabel, setNewWheelLabel] = useState("");
   const [newWheelIsReward, setNewWheelIsReward] = useState(true);
+  const [newWheelQuantity, setNewWheelQuantity] = useState("");
   const [editingWheelId, setEditingWheelId] = useState<number | null>(null);
   const [editingWheelLabel, setEditingWheelLabel] = useState("");
   const [editingWheelIsReward, setEditingWheelIsReward] = useState(true);
+  const [editingWheelQuantity, setEditingWheelQuantity] = useState("");
   const [pendingDelete, setPendingDelete] = useState<{
     type: "interest" | "wheel";
     id: number;
@@ -275,15 +277,22 @@ export default function AdminPage() {
         await adminApi.createWheelSlot(
           token,
           newWheelLabel.trim(),
-          newWheelIsReward
+          newWheelIsReward,
+          newWheelIsReward && newWheelQuantity !== ""
+            ? Number(newWheelQuantity)
+            : null
         );
         setNewWheelLabel("");
+        setNewWheelQuantity("");
       } else {
         await adminApi.updateWheelSlot(
           token,
           editingWheelId,
           editingWheelLabel.trim(),
-          editingWheelIsReward
+          editingWheelIsReward,
+          editingWheelIsReward && editingWheelQuantity !== ""
+            ? Number(editingWheelQuantity)
+            : null
         );
         setEditingWheelId(null);
       }
@@ -817,8 +826,8 @@ export default function AdminPage() {
                   Cấu hình vòng quay
                 </h2>
                 <p className="mt-1 text-xs leading-5 text-gray-500">
-                  Các ô có xác suất như nhau, tối đa 12 ô và cần giữ ít nhất 2
-                  ô. Sửa tên quà mẫu trước khi tổ chức chương trình.
+                  Các ô đang khả dụng có xác suất như nhau, tối đa 12 ô và cần
+                  giữ ít nhất 2 ô. Ô hết quà sẽ không được chọn khi quay.
                 </p>
                 <form onSubmit={saveWheelSlot} className="mt-3 space-y-3">
                   <input
@@ -854,6 +863,42 @@ export default function AdminPage() {
                     />
                     Đây là ô trúng thưởng
                   </label>
+                  <label className="block text-xs font-medium text-gray-600">
+                    Số lượng còn lại (để trống nếu không giới hạn)
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      maxLength={16}
+                      value={
+                        editingWheelId === null
+                          ? newWheelQuantity
+                          : editingWheelQuantity
+                      }
+                      onChange={(event) => {
+                        const value = event.currentTarget.value;
+                        if (
+                          !/^\d*$/.test(value) ||
+                          (value !== "" &&
+                            !Number.isSafeInteger(Number(value)))
+                        ) {
+                          return;
+                        }
+                        if (editingWheelId === null) {
+                          setNewWheelQuantity(value);
+                        } else {
+                          setEditingWheelQuantity(value);
+                        }
+                      }}
+                      disabled={
+                        editingWheelId === null
+                          ? !newWheelIsReward
+                          : !editingWheelIsReward
+                      }
+                      placeholder="Không giới hạn"
+                      className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 text-sm text-gray-900 outline-none focus:border-[#0068FF] disabled:bg-gray-100"
+                    />
+                  </label>
                   <div className="flex gap-2">
                     <button
                       type="submit"
@@ -884,7 +929,13 @@ export default function AdminPage() {
                             Ô {index + 1}: {slot.label}
                           </p>
                           <p className="mt-1 text-xs text-gray-500">
-                            {slot.isReward ? "Có thưởng" : "Không trúng thưởng"}
+                            {!slot.isReward
+                              ? "Không trúng thưởng"
+                              : slot.quantity === null
+                              ? "Có thưởng · Không giới hạn số lượng"
+                              : slot.quantity === 0
+                              ? "Có thưởng · Đã hết quà"
+                              : `Có thưởng · Còn ${slot.quantity} phần quà`}
                           </p>
                         </div>
                         <span className="flex shrink-0 gap-3">
@@ -894,6 +945,11 @@ export default function AdminPage() {
                               setEditingWheelId(slot.id);
                               setEditingWheelLabel(slot.label);
                               setEditingWheelIsReward(slot.isReward);
+                              setEditingWheelQuantity(
+                                slot.quantity === null
+                                  ? ""
+                                  : String(slot.quantity)
+                              );
                             }}
                             className="text-sm font-medium text-[#0068FF]"
                           >

@@ -1,4 +1,4 @@
-import { openWebview } from "zmp-sdk/apis";
+import { Events, events, openWebview } from "zmp-sdk/apis";
 
 export async function openRecruitmentOa(url: string) {
   const parsedUrl = new URL(url);
@@ -14,8 +14,22 @@ export async function openRecruitmentOa(url: string) {
     return;
   }
 
-  await openWebview({
-    url: parsedUrl.toString(),
-    config: { style: "normal" },
+  let onWebviewClosed: (() => void) | undefined;
+  const webviewClosed = new Promise<void>((resolve) => {
+    onWebviewClosed = () => resolve();
+    events.once(Events.WebviewClosed, onWebviewClosed);
   });
+
+  try {
+    await openWebview({
+      url: parsedUrl.toString(),
+      config: { style: "normal" },
+    });
+  } catch (error) {
+    if (onWebviewClosed) {
+      events.off(Events.WebviewClosed, onWebviewClosed);
+    }
+    throw error;
+  }
+  await webviewClosed;
 }

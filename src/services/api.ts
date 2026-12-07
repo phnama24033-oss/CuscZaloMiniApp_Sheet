@@ -88,6 +88,15 @@ export interface GameOption {
   routePath: string;
 }
 
+export interface NewsArticle {
+  id: number;
+  title: string;
+  summary: string | null;
+  content: string;
+  imageUrl: string;
+  publishedAt: string | null;
+}
+
 export interface StudentProfile {
   name: string;
   phone: string;
@@ -109,6 +118,7 @@ export interface WheelOption {
   id: number;
   label: string;
   isReward: boolean;
+  quantity: number | null;
 }
 
 export interface PuzzleImageOption {
@@ -126,6 +136,8 @@ export interface PuzzleGameConfig {
 const PLAYER_ID_KEY = "cusc-zalo-mini-app-player-id";
 const STUDENT_PROFILE_KEY = "cusc-zalo-mini-app-student-profile";
 export const RECRUITMENT_OA_URL_KEY = "cusc-zalo-mini-app-recruitment-oa";
+export const OA_AUTO_OPEN_ATTEMPT_KEY =
+  "cusc-zalo-mini-app-oa-auto-open-attempt";
 const DEFAULT_RECRUITMENT_OA_URL = "https://zalo.me/149986668034000433";
 const LOCAL_DEVELOPMENT_HOSTS = new Set([
   "localhost",
@@ -204,6 +216,7 @@ export const playerApi = {
       result.oaUrl || DEFAULT_RECRUITMENT_OA_URL
     );
     localStorage.removeItem("cusc-zalo-mini-app-school-oa");
+    sessionStorage.removeItem(OA_AUTO_OPEN_ATTEMPT_KEY);
     return result;
   },
   async loginByPhone(phone: string) {
@@ -222,6 +235,9 @@ export const playerApi = {
 };
 
 export const publicGameApi = {
+  news() {
+    return apiRequest<NewsArticle[]>("/api/news");
+  },
   interests() {
     return apiRequest<InterestOption[]>("/api/interests");
   },
@@ -438,23 +454,29 @@ export const adminApi = {
       headers: { Authorization: `Bearer ${token}` },
     });
   },
-  createWheelSlot(token: string, label: string, isReward: boolean) {
+  createWheelSlot(
+    token: string,
+    label: string,
+    isReward: boolean,
+    quantity: number | null
+  ) {
     return apiRequest<WheelOption>("/api/admin/wheel", {
       method: "POST",
       headers: { Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ label, isReward }),
+      body: JSON.stringify({ label, isReward, quantity }),
     });
   },
   updateWheelSlot(
     token: string,
     id: number,
     label: string,
-    isReward: boolean
+    isReward: boolean,
+    quantity: number | null
   ) {
     return apiRequest<WheelOption>(`/api/admin/wheel/${id}`, {
       method: "PUT",
       headers: { Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ label, isReward }),
+      body: JSON.stringify({ label, isReward, quantity }),
     });
   },
   deleteWheelSlot(token: string, id: number) {

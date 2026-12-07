@@ -8,18 +8,18 @@ import { useEffect, useRef, useState } from "react";
 import { useSnackbar } from "zmp-ui";
 
 const COLORS = [
-  "#0068FF",
-  "#1685FF",
-  "#0755B8",
-  "#00A5FF",
-  "#1D4ED8",
-  "#3D8BFF",
-  "#0369A1",
-  "#2563EB",
-  "#0284C7",
-  "#1E40AF",
-  "#0EA5E9",
-  "#1D4ED8",
+  "#0B4F8A",
+  "#A61B29",
+  "#006B5E",
+  "#552583",
+  "#9C3D10",
+  "#1B5E20",
+  "#8A2E6B",
+  "#5C4B00",
+  "#344A9A",
+  "#8B2F3C",
+  "#245B73",
+  "#663C18",
 ];
 
 function pointAt(angle: number, radius: number) {
@@ -75,7 +75,7 @@ function WheelGraphic({
                   d={sectorPath(index, slots.length)}
                   fill={COLORS[index % COLORS.length]}
                   stroke="#ffffff"
-                  strokeWidth="2"
+                  strokeWidth="3"
                 />
                 <g transform={`rotate(${middleAngle + 90} 150 150)`}>
                   <text
@@ -100,6 +100,18 @@ function WheelGraphic({
                       ? `${slot.label.slice(0, 17)}…`
                       : slot.label}
                   </text>
+                  {slot.isReward && slot.quantity === 0 && (
+                    <text
+                      x="150"
+                      y="92"
+                      textAnchor="middle"
+                      fill="#ffffff"
+                      fontSize="7"
+                      fontWeight="800"
+                    >
+                      HẾT QUÀ
+                    </text>
+                  )}
                 </g>
               </g>
             );
@@ -227,7 +239,15 @@ export default function SlotMachine() {
         sessionStorage.setItem("cusc-zalo-mini-app-latest-prize", result.reward);
       }
 
-      window.setTimeout(() => setSpinning(false), 5100);
+      window.setTimeout(() => {
+        setSlots((currentSlots) =>
+          currentSlots.filter(
+            (slot) =>
+              !slot.isReward || slot.quantity === null || slot.quantity > 0
+          )
+        );
+        setSpinning(false);
+      }, 5100);
     } catch (error) {
       setSpinning(false);
       if (error instanceof Error && error.message.includes("lượt quay duy nhất")) {
@@ -251,7 +271,7 @@ export default function SlotMachine() {
         </div>
       ) : slots.length < 2 ? (
         <div className="w-full rounded-2xl bg-white p-5 text-center text-sm text-gray-600">
-          Vòng quay chưa được cấu hình đủ 2 ô. Vui lòng liên hệ quản trị viên.
+          Vòng quay không còn đủ 2 ô khả dụng. Vui lòng liên hệ quản trị viên.
         </div>
       ) : (
         <WheelGraphic slots={slots} rotation={rotation} spinning={spinning} />

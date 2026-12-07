@@ -42,19 +42,25 @@ Dự án sử dụng các công nghệ:
 - **Styling**: TailwindCSS.
 - **Build Tool**: Vite 5.x.
 - **Backend**: Node.js để xây dựng API, xử lý dữ liệu đăng ký và quản lý thông tin người quan tâm.
-- **Database**: MySQL 8.0.16+ theo schema tuyển sinh, có khóa ngoại và ràng buộc dữ liệu.
+- **Database**: Google Sheets cho dữ liệu nghiệp vụ; Google Drive cho ảnh ghép hình.
 
 ## Hướng dẫn cài đặt và sử dụng
 
 ### Backend lưu thông tin đăng ký
 
-Backend sử dụng Node.js `22.9` trở lên và MySQL `8.0.16` trở lên. API không tự tạo bảng; cần nạp schema và dữ liệu nền trước khi chạy.
+Backend sử dụng Node.js `22.9` trở lên. Dữ liệu nghiệp vụ được lưu trên Google Sheets; file ảnh tải lên được lưu trong Google Drive. Không cần cài đặt MySQL hoặc chạy migration SQL.
 
-1. Chạy lần lượt file `01_schema.sql`, `02_seed_data.sql` bạn cung cấp, sau đó chạy các migration `server/migrations/001_school_oa_url.sql`, `server/migrations/002_recruitment_oa_setting.sql`, `server/migrations/003_puzzle_game.sql` và `server/migrations/004_puzzle_replay_cooldown.sql`. Migration thứ hai tạo cấu hình OA dùng chung và khởi tạo OA CUSC; migration thứ ba tạo bảng lưu lượt chơi xếp hình; migration thứ tư cho phép lưu nhiều lượt chơi để áp dụng thời gian chờ chơi lại 10 phút. Chạy các migration theo thứ tự trên mỗi database.
+1. Trong Google Cloud, bật **Google Sheets API** và **Google Drive API**, tạo Service Account và tải khóa JSON về máy chạy backend. Chia sẻ spreadsheet và thư mục Drive ảnh với địa chỉ `client_email` trong khóa, quyền **Editor**. Không commit khóa JSON và không đưa khóa vào frontend.
 
-2. Sao chép các biến cần thiết trong `.env.example` vào `.env` (nếu `.env` đã có thì chỉ bổ sung biến, không ghi đè các thiết lập Mini App hiện có). Cấu hình `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` và `DB_NAME` để trỏ đến MySQL.
+2. Thêm các biến sau vào `.env` (không ghi đè các cấu hình Mini App hiện có):
 
-3. Tạo mật khẩu quản trị dài ít nhất 8 ký tự. Nên dùng mật khẩu dài và khó đoán để bảo vệ dữ liệu người đăng ký:
+   ```env
+   GOOGLE_SPREADSHEET_ID=<spreadsheet-id>
+   GOOGLE_APPLICATION_CREDENTIALS=C:\path\to\service-account.json
+   GOOGLE_DRIVE_FOLDER_ID=<drive-folder-id>
+   ```
+
+3. Tạo mật khẩu quản trị dài ít nhất 8 ký tự. Nên dùng mật khẩu dài và khó đoán:
 
    ```bash
    node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
@@ -62,21 +68,35 @@ Backend sử dụng Node.js `22.9` trở lên và MySQL `8.0.16` trở lên. API
 
    Gán mật khẩu vào `API_ADMIN_TOKEN` trong `.env`. Không đưa mật khẩu vào code `VITE_*`, Git hoặc chia sẻ với người dùng.
 
-4. Đặt `VITE_API_BASE_URL` thành địa chỉ backend mà Mini App có thể truy cập. `CORS_ORIGINS=*` cho phép trình duyệt từ mọi origin gọi API; để giới hạn, hãy liệt kê origin cách nhau bằng dấu phẩy. CORS chỉ điều khiển trình duyệt, không mở quyền truy cập trực tiếp MySQL; API quản trị vẫn cần `API_ADMIN_TOKEN`. Khi thử nghiệm trên điện thoại, không sử dụng `localhost`; cần một địa chỉ HTTPS có thể truy cập từ thiết bị.
+4. Đặt `VITE_API_BASE_URL` thành địa chỉ backend mà Mini App có thể truy cập. `CORS_ORIGINS=*` cho phép mọi origin gọi API; để giới hạn, liệt kê origin cách nhau bằng dấu phẩy. Khi thử nghiệm trên điện thoại, dùng API HTTPS có thể truy cập từ thiết bị.
 
-5. Chạy API:
+5. Chạy backend:
 
    ```bash
    npm run api
    ```
 
-   Chạy Mini App trong một terminal khác bằng lệnh `npm run start`. Khởi động lại API sau khi cập nhật `server/index.cjs` và khởi động lại Vite sau khi thay đổi biến `VITE_*`.
+   API tự tạo các tab còn thiếu và kiểm tra tiêu đề cột; tab có tiêu đề khác sẽ báo lỗi thay vì ghi đè. Chạy Mini App trong terminal khác bằng `npm run start`.
 
-API lưu hồ sơ học sinh và lịch sử mini game vào MySQL. Bảng `students` ràng buộc duy nhất cả `zalo_user_id` và `phone`; khóa ngoại kép bảo đảm trường thuộc đúng tỉnh đã chọn. Email được chuẩn hóa chữ thường, hồ sơ mới yêu cầu đồng ý thu thập dữ liệu. Admin mở tab **Quản trị**, nhập mật khẩu đã cấu hình trong `API_ADMIN_TOKEN` để xem thống kê, danh sách và xuất Excel.
+Các tab nghiệp vụ gồm `students`, `provinces`, `schools`, `majors`, `news`, `games`, `wheelPrizes`, `gamePlays`, `puzzlePlays`, `appSettings` và `puzzleImages`. Cấu hình game mặc định được tạo khi tab `games` còn trống. Dữ liệu tỉnh/trường trong file danh mục có thể nhập bằng:
+
+```powershell
+npm run import:school-catalog -- "D:\ThucTap\Danh mục trường THPT.xlsx"
+```
+
+Lệnh nhập chỉ chạy khi hai tab `provinces` và `schools` đang trống; nếu đã có dữ liệu, lệnh dừng để tránh ghi đè. Chỉ dùng `--replace-existing` khi chủ động thay mới toàn bộ hai tab danh mục. Tab `majors` cần được thêm từ trang **Quản trị**. Các tab `games` và `wheelPrizes` cũng có thể cấu hình trực tiếp trong Google Sheets; không đổi tên tab hoặc hàng tiêu đề.
+
+Tin ở trang **Trang chủ** được lấy trực tiếp từ tab `news`. API tự tạo tab và hàng tiêu đề nếu chưa có. Mỗi dòng gồm `id`, `title`, `summary`, `content`, `imageUrl`, `publishedAt`, `isPublished`, `sortOrder`; chỉ bài có `isPublished` là `TRUE` mới hiển thị. Dùng `id` số duy nhất, ngày theo định dạng `YYYY-MM-DD` hoặc ISO 8601. `imageUrl` nhận URL ảnh HTTPS có thể truy cập công khai hoặc một trong các ảnh có sẵn: `asset:course-schedule-2026`, `asset:big-bang-offer`, `asset:iot-course`. Ảnh dán/chèn trực tiếp vào ô không được API đọc; hãy điền URL ảnh vào `imageUrl`. Có thể đăng/sửa tin trực tiếp trong Google Sheets.
+
+Trang **Game** hiển thị danh sách trò chơi; người đăng ký được chuyển tới OA tuyển sinh ngay sau khi lưu đăng ký thành công. Khi quay lại Mini App, ứng dụng mở danh sách game. Màn hình đăng ký nằm tại nút **Đăng ký tư vấn** trên trang chủ.
+
+Google Sheets không có transaction/khóa hàng như MySQL. Backend tuần tự hóa thao tác ghi trong cùng một tiến trình; chỉ chạy **một bản API** cho spreadsheet này. Không chạy nhiều replica song song và tránh sửa/xóa các hàng dữ liệu trực tiếp trong lúc người dùng đang chơi. Dung lượng/tần suất ghi Sheets phù hợp với ứng dụng quy mô nhỏ đến vừa, không phải hệ thống giao dịch tải cao.
+
+Trong development trên `localhost`, form dùng ID `local-dev:<số điện thoại>`. Để kiểm thử trên Mini App điện thoại, bật `VITE_ALLOW_ZALO_TEST_MODE=true` ở frontend và `ALLOW_ZALO_TEST_REGISTRATIONS=true` ở API; chỉ bật trong môi trường thử nghiệm.
 
 Khi chạy development trên `localhost`, form dùng ID `local-dev:<số điện thoại>` để kiểm thử ghi dữ liệu mà không cần đăng nhập Zalo; các API local được gọi tại `http://127.0.0.1:3001`. Để kiểm thử trên Mini App của điện thoại, bật `VITE_ALLOW_ZALO_TEST_MODE=true` ở frontend và `ALLOW_ZALO_TEST_REGISTRATIONS=true` ở API, đồng thời dùng một API HTTPS mà điện thoại truy cập được. Khi cờ API này bật, ID test được chấp nhận từ mọi origin; chỉ bật cho môi trường kiểm thử vì hồ sơ không được xác thực bằng Zalo. Khởi động lại frontend/backend sau khi đổi cấu hình. Hãy dùng dữ liệu/số điện thoại thử vì các hồ sơ này vẫn được ghi vào bảng `students` và số điện thoại bị ràng buộc duy nhất. Tắt hai cờ sau khi kiểm thử; luồng Mini App thực tế vẫn yêu cầu App ID đã kích hoạt và quyền `scope.userInfo`.
 
-Dữ liệu SQLite cũ (nếu có) không bị xóa nhưng cũng không được tự động chuyển sang schema mới, vì hồ sơ mới cần thêm email, tỉnh, trường, ngành và Zalo ID. Cần lập quy tắc ánh xạ các trường này trước khi nhập dữ liệu cũ vào MySQL.
+API mới bắt đầu với dữ liệu đăng ký/lượt chơi trống; dữ liệu cũ trong MySQL/SQLite không tự động chuyển. Danh mục tỉnh/trường được nhập từ file Excel bằng lệnh trên; ngành quan tâm cần thêm tại **Quản trị**.
 
 Các chức năng quản trị hỗ trợ theo dõi dữ liệu tuyển sinh, quản lý danh sách người đăng ký và xuất báo cáo Excel phục vụ công tác thống kê, phân loại và chăm sóc người quan tâm.
 
@@ -88,7 +108,7 @@ Báo cáo Excel có các sheet **Tổng kết**, **Học sinh** và **Lượt ch
 
 Chỉ URL HTTPS thuộc `zalo.me` hoặc `oa.zalo.me` được chấp nhận. Luồng hiện tại chỉ mở OA và cho tiếp tục khi Mini App nhận lại quyền điều khiển; nó **không xác minh** trạng thái Quan tâm và không cập nhật `students.is_following_oa`. Muốn xác minh thật cần tích hợp sự kiện/webhook OA ở backend.
 
-Trước khi phát hành, cần triển khai HTTPS, giới hạn `CORS_ORIGINS`, bảo vệ thông tin kết nối MySQL và thay cơ chế mật khẩu admin dùng chung bằng đăng nhập quản trị phù hợp.
+Trước khi phát hành, cần triển khai HTTPS, giới hạn `CORS_ORIGINS`, bảo vệ khóa Service Account và thay cơ chế mật khẩu admin dùng chung bằng đăng nhập quản trị phù hợp.
 
 ### Sử dụng Zalo Mini App Extension
 
@@ -176,7 +196,7 @@ Dữ liệu được kiểm tra bằng TanStack React Form kết hợp Valibot t
 
 Vòng quay SVG được tích hợp như một hoạt động Mini Game nhằm tăng tương tác trong các chiến dịch tuyển sinh. Các ô trên vòng quay có thể được cấu hình tên phần thưởng, trạng thái có thưởng và kết quả tương ứng.
 
-Server chịu trách nhiệm tạo kết quả và lưu lượt chơi trong MySQL. Mỗi học sinh chỉ có một lượt cho mỗi game theo khóa duy nhất `(student_id, game_id)`. Có thể tùy chỉnh danh sách phần thưởng; vòng quay hỗ trợ tối đa 12 ô và cần giữ ít nhất 2 ô.
+Server tạo kết quả và lưu lượt chơi trong các tab Sheets. Mỗi học sinh chỉ có một lượt quay cho game vòng quay. Có thể tùy chỉnh danh sách phần thưởng; vòng quay hỗ trợ tối đa 12 ô và cần giữ ít nhất 2 ô.
 
 Trò chơi xếp hình có hai cấp: ghép 3 × 3 trong 30 giây và ghép 3 × 4 trong 45 giây. Sau khi thắng hoặc thua, mỗi cấp có thể chơi lại sau 10 phút; cấp 2 chỉ mở sau khi hoàn thành cấp 1. Lượt chơi và kết quả được lưu ở bảng `puzzle_plays`.
 

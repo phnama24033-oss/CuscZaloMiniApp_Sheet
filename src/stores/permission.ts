@@ -30,6 +30,7 @@ export const usePermissionStore = create<TPermissionState>((set) => ({
           hasUserPhoneNumber: false,
           isRequested: true,
         });
+      else throw error;
     }
   },
   check: async () => {

@@ -9,11 +9,13 @@ import BottomNavigation from "./components/bottom-navigation";
 import GamesPage from "./pages/games";
 import ProfilePage from "./pages/profile";
 import PuzzlePage from "./pages/puzzle";
+import RegisterPage from "./pages/register";
 
 const routes = [
   { path: PATHS.HOME, element: <HomePage /> },
+  { path: PATHS.REGISTER, element: <RegisterPage /> },
   { path: PATHS.REWARD, element: <RewardPage /> },
-  { path: PATHS.GAMES, element: <HomePage /> },
+  { path: PATHS.GAMES, element: <GamesPage /> },
   { path: PATHS.PROFILE, element: <ProfilePage /> },
   { path: PATHS.WHEEL, element: <WheelPage /> },
   { path: PATHS.PUZZLE, element: <PuzzlePage /> },

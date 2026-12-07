@@ -38,10 +38,16 @@ function getErrorMessage(error: unknown) {
 
 export default function RegisterForm() {
   const navigate = useNavigate();
-  const { hasUserInfo, hasUserPhoneNumber, isRequested, request } =
-    usePermissionStore();
+  const { hasUserInfo, hasUserPhoneNumber } = usePermissionStore();
   const { openSnackbar } = useSnackbar();
   const isLocalTestMode = isZaloTestMode();
+  const [permissionRequestSettled, setPermissionRequestSettled] =
+    useState(false);
+  const [allowAutoFill, setAllowAutoFill] = useState(false);
+  const [loadingName, setLoadingName] = useState(false);
+  const [loadingPhone, setLoadingPhone] = useState(false);
+  const [nameAutoFilled, setNameAutoFilled] = useState(false);
+  const [phoneAutoFilled, setPhoneAutoFilled] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showValidationErrors, setShowValidationErrors] = useState(false);
   const [interests, setInterests] = useState<InterestOption[]>([]);
@@ -99,12 +105,9 @@ export default function RegisterForm() {
           zaloUserId = `local-dev:${parsed.output.phone}`;
         } else {
           if (!usePermissionStore.getState().hasUserInfo) {
-            await request();
-            if (!usePermissionStore.getState().hasUserInfo) {
-              throw new Error(
-                "Vui lòng cấp quyền thông tin tài khoản Zalo để hoàn tất đăng ký."
-              );
-            }
+            throw new Error(
+              "Bạn chưa cấp quyền thông tin tài khoản Zalo. Hãy quay lại biểu mẫu và cho phép truy cập để hoàn tất đăng ký."
+            );
           }
           zaloUserId = await userService.getZaloUserId();
         }
@@ -123,13 +126,39 @@ export default function RegisterForm() {
     },
   });
 
-  const handleAutoFillRequest = async () => {
-    if (isLocalTestMode) return;
-    if (isRequested || (hasUserInfo && hasUserPhoneNumber)) return;
-    document.activeElement instanceof HTMLElement &&
-      document.activeElement.blur();
-    await request();
-  };
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        await usePermissionStore.getState().check();
+        const permissions = usePermissionStore.getState();
+        if (!permissions.hasUserInfo || !permissions.hasUserPhoneNumber) {
+          await permissions.request();
+        }
+      } catch (error) {
+        if (active) {
+          openSnackbar({
+            icon: true,
+            type: "warning",
+            text:
+              error instanceof Error
+                ? `Không thể xin quyền Zalo: ${error.message}`
+                : "Không thể xin quyền Zalo. Bạn có thể nhập thủ công.",
+            duration: 5000,
+          });
+        }
+      } finally {
+        if (active) {
+          setAllowAutoFill(true);
+          setPermissionRequestSettled(true);
+        }
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -218,11 +247,25 @@ export default function RegisterForm() {
   }, [provinceId, schoolInput, schoolsRetry]);
 
   useEffect(() => {
-    if (!hasUserPhoneNumber) return;
+    if (!permissionRequestSettled) return;
+    if (!allowAutoFill || !hasUserPhoneNumber) {
+      setLoadingPhone(false);
+      return;
+    }
+
+    let active = true;
+    setLoadingPhone(true);
     userService
       .getPhoneNumber()
-      .then((phone) => form.setFieldValue("phone", phone))
+      .then((phone) => {
+        if (!active) return;
+        if (!phone.trim()) throw new Error("Zalo không trả về số điện thoại.");
+        form.setFieldValue("phone", phone);
+        setPhoneAutoFilled(true);
+      })
       .catch((error: unknown) => {
+        if (!active) return;
+        setPhoneAutoFilled(false);
         openSnackbar({
           icon: true,
           type: "warning",
@@ -232,15 +275,41 @@ export default function RegisterForm() {
               : "Không thể tự điền số điện thoại. Vui lòng nhập thủ công.",
           duration: 5000,
         });
-      });
-  }, [hasUserPhoneNumber]);
+      })
+      .then(
+        () => {
+          if (active) setLoadingPhone(false);
+        },
+        () => {
+          if (active) setLoadingPhone(false);
+        }
+      );
+
+    return () => {
+      active = false;
+    };
+  }, [allowAutoFill, hasUserPhoneNumber, permissionRequestSettled]);
 
   useEffect(() => {
-    if (!hasUserInfo) return;
+    if (!permissionRequestSettled) return;
+    if (!allowAutoFill || !hasUserInfo) {
+      setLoadingName(false);
+      return;
+    }
+
+    let active = true;
+    setLoadingName(true);
     userService
       .getUserName()
-      .then((name) => form.setFieldValue("name", name))
+      .then((name) => {
+        if (!active) return;
+        if (!name.trim()) throw new Error("Zalo không trả về tên tài khoản.");
+        form.setFieldValue("name", name.trim());
+        setNameAutoFilled(true);
+      })
       .catch((error: unknown) => {
+        if (!active) return;
+        setNameAutoFilled(false);
         openSnackbar({
           icon: true,
           type: "warning",
@@ -250,8 +319,20 @@ export default function RegisterForm() {
               : "Không thể lấy tên từ Zalo. Bạn có thể nhập thủ công.",
           duration: 5000,
         });
-      });
-  }, [hasUserInfo]);
+      })
+      .then(
+        () => {
+          if (active) setLoadingName(false);
+        },
+        () => {
+          if (active) setLoadingName(false);
+        }
+      );
+
+    return () => {
+      active = false;
+    };
+  }, [allowAutoFill, hasUserInfo, permissionRequestSettled]);
 
   const renderError = (errors: Array<{ message?: string } | undefined>) => {
     if (!showValidationErrors) return null;
@@ -316,8 +397,21 @@ export default function RegisterForm() {
                 value={field.state.value}
                 onChange={(event) => field.handleChange(event.target.value)}
                 label={renderRequiredLabel("Họ và tên")}
-                onClick={() => void handleAutoFillRequest()}
+                disabled={
+                  !permissionRequestSettled || loadingName || nameAutoFilled
+                }
               />
+              <p className="mt-1 text-xs text-gray-500">
+                {!permissionRequestSettled
+                  ? "Đang xin quyền truy cập thông tin Zalo..."
+                  : loadingName
+                  ? "Đang lấy họ tên từ Zalo..."
+                  : nameAutoFilled
+                  ? "Đã tự điền tên từ tài khoản Zalo."
+                  : isLocalTestMode
+                  ? "Chế độ thử nghiệm: vui lòng nhập họ tên."
+                  : "Không lấy được tên từ Zalo. Vui lòng nhập thủ công."}
+              </p>
               {renderError(field.state.meta.errors)}
             </div>
           )}
@@ -332,12 +426,34 @@ export default function RegisterForm() {
                 value={field.state.value}
                 onChange={(event) => field.handleChange(event.target.value)}
                 label={renderRequiredLabel("Số điện thoại")}
-                onClick={() => void handleAutoFillRequest()}
+                disabled={
+                  !permissionRequestSettled || loadingPhone || phoneAutoFilled
+                }
               />
+              <p className="mt-1 text-xs text-gray-500">
+                {!permissionRequestSettled
+                  ? "Đang xin quyền truy cập thông tin Zalo..."
+                  : loadingPhone
+                  ? "Đang lấy số điện thoại từ Zalo..."
+                  : phoneAutoFilled
+                  ? "Đã tự điền số điện thoại từ tài khoản Zalo."
+                  : isLocalTestMode
+                  ? "Chế độ thử nghiệm: vui lòng nhập số điện thoại."
+                  : "Không lấy được số điện thoại từ Zalo. Vui lòng nhập thủ công."}
+              </p>
               {renderError(field.state.meta.errors)}
             </div>
           )}
         </form.Field>
+        {!isLocalTestMode && permissionRequestSettled && !hasUserInfo && (
+          <p
+            role="status"
+            className="rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-800"
+          >
+            Bạn có thể nhập tên và số điện thoại thủ công, nhưng cần cấp quyền
+            thông tin tài khoản Zalo để xác nhận tài khoản và gửi đăng ký.
+          </p>
+        )}
         <form.Field name="email">
           {(field) => (
             <div>
@@ -359,8 +475,8 @@ export default function RegisterForm() {
             className="rounded-lg bg-red-50 p-3 text-small text-text-dangerous"
           >
             <p>
-              Không tải được danh mục tỉnh/ngành. Hãy kiểm tra API và kết nối
-              MySQL rồi thử lại.
+              Không tải được danh mục tỉnh/ngành từ API. Hãy kiểm tra backend
+              Google Sheets và địa chỉ API rồi thử lại.
             </p>
             <button
               type="button"

@@ -8,13 +8,9 @@ export default function GamesPage() {
   const { openSnackbar } = useSnackbar();
   const [games, setGames] = useState<GameOption[]>([]);
   const [loading, setLoading] = useState(true);
+  const [hasRegistration] = useState(() => profileApi.hasRegistration());
 
   useEffect(() => {
-    if (!profileApi.hasRegistration()) {
-      navigate(PATHS.HOME, { replace: true });
-      return;
-    }
-
     let active = true;
     (async () => {
       try {
@@ -66,9 +62,35 @@ export default function GamesPage() {
         <header className="py-6 text-center">
           <h1 className="text-2xl font-black text-[#0755B8]">Mini game</h1>
           <p className="mt-2 text-sm text-gray-600">
-            Chọn trò chơi bạn muốn tham gia
+            {hasRegistration
+              ? "Chọn trò chơi bạn muốn tham gia"
+              : "Đăng nhập hoặc đăng ký để mở khóa trò chơi"}
           </p>
         </header>
+        {!hasRegistration && (
+          <section className="mb-4 rounded-2xl bg-white p-4 text-center shadow-sm">
+            <p className="text-sm leading-5 text-gray-600">
+              Bạn có thể xem danh sách trò chơi. Hãy đăng nhập hoặc đăng ký
+              trước khi bắt đầu chơi.
+            </p>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => navigate(PATHS.HOME)}
+                className="rounded-xl border border-[#0068FF] px-3 py-2 text-sm font-semibold text-[#0068FF]"
+              >
+                Đăng nhập
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate(PATHS.REGISTER)}
+                className="rounded-xl bg-[#0068FF] px-3 py-2 text-sm font-semibold text-white"
+              >
+                Đăng ký
+              </button>
+            </div>
+          </section>
+        )}
         {loading ? (
           <p className="py-8 text-center text-sm text-gray-500">
             Đang tải trò chơi...
@@ -79,12 +101,19 @@ export default function GamesPage() {
               <button
                 key={game.id}
                 type="button"
-                className="flex min-h-40 flex-col items-center justify-center rounded-2xl bg-white p-4 text-center shadow-sm transition hover:shadow-md"
-                onClick={() =>
-                  navigate(
-                    game.code === "puzzle" ? PATHS.PUZZLE : game.routePath
-                  )
-                }
+                disabled={!hasRegistration}
+                className={`flex min-h-40 flex-col items-center justify-center rounded-2xl bg-white p-4 text-center shadow-sm transition ${
+                  hasRegistration
+                    ? "hover:shadow-md"
+                    : "cursor-not-allowed opacity-60"
+                }`}
+                onClick={() => {
+                  if (hasRegistration) {
+                    navigate(
+                      game.code === "puzzle" ? PATHS.PUZZLE : game.routePath
+                    );
+                  }
+                }}
               >
                 {game.iconUrl ? (
                   <img
@@ -106,6 +135,11 @@ export default function GamesPage() {
                 {game.description && (
                   <span className="mt-1 text-xs text-gray-500">
                     {game.description}
+                  </span>
+                )}
+                {!hasRegistration && (
+                  <span className="mt-2 rounded-full bg-blue-50 px-2 py-1 text-xs font-medium text-[#0068FF]">
+                    Đăng nhập để chơi
                   </span>
                 )}
               </button>

@@ -248,7 +248,7 @@ export default function PuzzlePage() {
         type: "error",
         text:
           message === "Yêu cầu thất bại (404)."
-            ? "Máy chủ chưa có API bắt đầu xếp hình. Hãy cập nhật server/index.cjs và khởi động lại API."
+            ? "Máy chủ chưa có API bắt đầu xếp hình. Hãy cập nhật backend và khởi động lại API."
             : message,
         duration: 5000,
       });
