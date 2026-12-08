@@ -44,6 +44,9 @@ export interface SpinResult {
 
 export interface SpinStatus {
   used: boolean;
+  count?: number;
+  limit?: number;
+  remaining?: number;
 }
 
 export type PuzzleLevel = 1 | 2;
@@ -131,6 +134,10 @@ export interface PuzzleGameConfig {
   cooldownSeconds: number;
   selectedImageId: number | null;
   images: PuzzleImageOption[];
+}
+
+export interface WheelSpinConfig {
+  limit: number;
 }
 
 const PLAYER_ID_KEY = "cusc-zalo-mini-app-player-id";
@@ -354,10 +361,22 @@ export const puzzleApi = {
   start(level: PuzzleLevel) {
     const playerId = getPlayerId();
     if (!playerId) throw new Error("Vui lòng đăng ký tham gia trước khi chơi.");
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 20000);
     return apiRequest<PuzzlePlay>("/api/game/puzzle/plays", {
       method: "POST",
       body: JSON.stringify({ playerId, level }),
-    });
+      signal: controller.signal,
+    })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) {
+          throw new Error(
+            "Máy chủ phản hồi quá lâu. Vui lòng kiểm tra kết nối rồi thử lại."
+          );
+        }
+        throw error;
+      })
+      .finally(() => window.clearTimeout(timeout));
   },
   complete(level: PuzzleLevel, playId: number, solution: number[]) {
     const playerId = getPlayerId();
@@ -452,6 +471,18 @@ export const adminApi = {
   wheel(token: string) {
     return apiRequest<WheelOption[]>("/api/admin/wheel", {
       headers: { Authorization: `Bearer ${token}` },
+    });
+  },
+  wheelSettings(token: string) {
+    return apiRequest<WheelSpinConfig>("/api/admin/wheel/settings", {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  },
+  updateWheelSettings(token: string, limit: number) {
+    return apiRequest<WheelSpinConfig>("/api/admin/wheel/settings", {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ limit }),
     });
   },
   createWheelSlot(

@@ -24,15 +24,17 @@
 .app-bottom-nav {
   position: fixed;
   z-index: 100;
-  right: 0;
-  bottom: 0;
-  left: 0;
+  right: 12px;
+  bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  left: 12px;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  padding: 8px 16px calc(8px + env(safe-area-inset-bottom, 0px));
-  border-top: 1px solid #e5e7eb;
-  background: #fff;
-  box-shadow: 0 -4px 16px rgb(15 23 42 / 6%);
+  padding: 6px 8px;
+  border: 1px solid rgb(255 255 255 / 80%);
+  border-radius: 9999px;
+  background: rgb(255 255 255 / 94%);
+  box-shadow: 0 8px 28px rgb(15 23 42 / 16%);
+  backdrop-filter: blur(12px);
 }
 
 .app-bottom-nav__item {

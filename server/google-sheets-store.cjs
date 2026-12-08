@@ -387,7 +387,7 @@ class GoogleSheetsStore {
       Buffer.from(`\r\n--${boundary}--`),
     ]);
     const response = await fetch(
-      "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id",
+      "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id",
       {
         method: "POST",
         headers: {
@@ -399,7 +399,13 @@ class GoogleSheetsStore {
     );
     const result = await response.json().catch(() => null);
     if (!response.ok || typeof result?.id !== "string") {
-      throw new Error("Could not upload the image to Google Drive.");
+      const message =
+        typeof result?.error?.message === "string"
+          ? result.error.message.slice(0, 300)
+          : "Google Drive did not return a file ID.";
+      throw new Error(
+        `Google Drive upload failed (${response.status}): ${message}`
+      );
     }
     return result.id;
   }
@@ -407,7 +413,7 @@ class GoogleSheetsStore {
   async readImage(fileId) {
     const token = await this.getAccessToken();
     const response = await fetch(
-      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`,
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`,
       { headers: { Authorization: `Bearer ${token}` } }
     );
     if (!response.ok) {

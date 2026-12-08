@@ -10,6 +10,11 @@ import GamesPage from "./pages/games";
 import ProfilePage from "./pages/profile";
 import PuzzlePage from "./pages/puzzle";
 import RegisterPage from "./pages/register";
+import { isZaloTestMode, playerApi, profileApi } from "./services/api";
+import { userService } from "./services/user.services";
+import { usePermissionStore } from "./stores/permission";
+import { useEffect, useRef } from "react";
+import { useLocation, useNavigate } from "zmp-ui";
 
 const routes = [
   { path: PATHS.HOME, element: <HomePage /> },
@@ -23,9 +28,48 @@ const routes = [
   { path: PATHS.ADMIN, element: <AdminPage /> },
 ];
 
+function RegistrationGuard() {
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const registrationCheckStarted = useRef(false);
+
+  useEffect(() => {
+    if (pathname !== PATHS.HOME || registrationCheckStarted.current) return;
+    registrationCheckStarted.current = true;
+
+    if (profileApi.hasRegistration()) return;
+    if (isZaloTestMode()) {
+      navigate(PATHS.REGISTER);
+      return;
+    }
+
+    let active = true;
+    (async () => {
+      try {
+        await usePermissionStore.getState().check();
+        if (!usePermissionStore.getState().hasUserPhoneNumber) {
+          if (active) navigate(PATHS.REGISTER);
+          return;
+        }
+        const phone = await userService.getPhoneNumber();
+        await playerApi.loginByPhone(phone);
+      } catch {
+        if (active) navigate(PATHS.REGISTER);
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [pathname, navigate]);
+
+  return null;
+}
+
 export default function AppRouter() {
   return (
     <ZMPRouter>
+      <RegistrationGuard />
       <AnimationRoutes>
         {routes.map((route) => (
           <Route key={route.path} path={route.path} element={route.element} />

@@ -210,6 +210,14 @@ async function deleteSetting(key) {
   await save("appSettings", settings);
 }
 
+async function getWheelSpinLimit() {
+  const settings = await table("appSettings");
+  const value = Number(settingValue(settings, "lucky_wheel_spin_limit"));
+  return Number.isSafeInteger(value) && value >= 1 && value <= 100
+    ? value
+    : 1;
+}
+
 async function getPuzzleConfig() {
   const [settings, imageRows] = await Promise.all([
     table("appSettings"),
@@ -519,7 +527,8 @@ app.get("/api/game/puzzle/images/:id", handle(async (req, res) => {
   if (!image) return res.status(404).json({ error: "Không tìm thấy ảnh." });
   const data = await store.readImage(image.driveFileId);
   res.setHeader("Content-Type", image.mimeType);
-  res.setHeader("Cache-Control", "public, max-age=3600");
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("X-Content-Type-Options", "nosniff");
   res.send(data);
 }));
 
@@ -732,17 +741,25 @@ app.post("/api/game/puzzle/complete", rateLimit({ windowMs: 60_000, max: 20 }), 
 app.get("/api/game/spins/status", handle(async (req, res) => {
   const studentId = parsePositiveInteger(req.query.playerId);
   if (!studentId) return res.status(400).json({ error: "Mã học sinh không hợp lệ." });
-  const [plays, games] = await Promise.all([table("gamePlays"), table("games")]);
+  const [plays, games, limit] = await Promise.all([
+    table("gamePlays"),
+    table("games"),
+    getWheelSpinLimit(),
+  ]);
   const wheel = games.find((game) => game.code === "lucky_wheel");
-  res.json({
-    used: Boolean(
-      wheel &&
-        plays.some(
+  const count =
+    wheel
+      ? plays.filter(
           (play) =>
             asNumber(play.studentId) === studentId &&
             asNumber(play.gameId) === asNumber(wheel.id)
-        )
-    ),
+        ).length
+      : 0;
+  res.json({
+    used: count >= limit,
+    count,
+    limit,
+    remaining: Math.max(0, limit - count),
   });
 }));
 
@@ -876,14 +893,17 @@ app.post("/api/game/spins", rateLimit({ windowMs: 60_000, max: 20 }), handle(asy
     if (!student) return { error: "Không tìm thấy học sinh.", code: 404 };
     const game = games.find((row) => row.code === "lucky_wheel" && active(row));
     if (!game) return { error: "Trò chơi hiện không khả dụng.", code: 503 };
-    if (
-      plays.some(
-        (play) =>
-          asNumber(play.studentId) === studentId &&
-          asNumber(play.gameId) === asNumber(game.id)
-      )
-    ) {
-      return { error: "Bạn đã sử dụng lượt quay duy nhất của mình.", code: 409 };
+    const limit = await getWheelSpinLimit();
+    const spinCount = plays.filter(
+      (play) =>
+        asNumber(play.studentId) === studentId &&
+        asNumber(play.gameId) === asNumber(game.id)
+    ).length;
+    if (spinCount >= limit) {
+      return {
+        error: `Bạn đã sử dụng hết ${limit} lượt quay.`,
+        code: 409,
+      };
     }
     const wheel = getAvailableWheelSlots(prizes, games);
     if (wheel.length < 2) {
@@ -1116,21 +1136,86 @@ app.post("/api/admin/puzzle/images", requireAdmin, handle(async (req, res) => {
   if (!buffer.length || buffer.length > 5 * 1024 * 1024) {
     return res.status(400).json({ error: "Dung lượng ảnh tối đa 5 MB." });
   }
-  const uploaded = await store.uploadImage(name, match[1], buffer);
-  const result = await serializeWrite(async () => {
-    const images = await table("puzzleImages");
-    const id = await nextId("puzzleImages", images);
-    images.push({
-      id,
-      name,
-      mimeType: match[1],
-      driveFileId: uploaded,
-      isActive: true,
-      sortOrder: images.length,
+  let uploaded;
+  try {
+    uploaded = await store.uploadImage(name, match[1], buffer);
+  } catch (error) {
+    console.error("Puzzle image upload to Google Drive failed:", error);
+    const message = error instanceof Error ? error.message : "";
+    if (message.includes("GOOGLE_DRIVE_FOLDER_ID")) {
+      return res.status(503).json({
+        error: "Máy chủ chưa cấu hình thư mục Google Drive (GOOGLE_DRIVE_FOLDER_ID).",
+      });
+    }
+    if (
+      message.startsWith("Google authentication failed") ||
+      message.startsWith("Google auth")
+    ) {
+      return res.status(502).json({
+        error:
+          "Google không xác thực được tài khoản dịch vụ. Kiểm tra khóa service account trên máy chủ.",
+      });
+    }
+    const driveStatus = message.match(/Google Drive upload failed \((\d{3})\)/)?.[1];
+    if (driveStatus === "403") {
+      if (/service accounts do not have storage quota/i.test(message)) {
+        return res.status(502).json({
+          error:
+            "Tài khoản dịch vụ không có dung lượng Google Drive để lưu ảnh. Hãy dùng thư mục trong Shared Drive, thêm tài khoản dịch vụ vào Shared Drive với quyền Người đóng góp trở lên, rồi cập nhật GOOGLE_DRIVE_FOLDER_ID. Nếu không có Shared Drive, cần dùng OAuth của tài khoản Google có dung lượng.",
+        });
+      }
+      return res.status(502).json({
+        error:
+          "Google Drive từ chối quyền ghi. Hãy bật Drive API và cấp quyền chỉnh sửa thư mục cho service account.",
+      });
+    }
+    if (driveStatus === "404") {
+      return res.status(502).json({
+        error:
+          "Không tìm thấy thư mục Google Drive hoặc service account chưa được chia sẻ thư mục.",
+      });
+    }
+    if (driveStatus) {
+      return res.status(502).json({
+        error: `Google Drive từ chối tải ảnh (HTTP ${driveStatus}). Kiểm tra cấu hình thư mục và quyền service account.`,
+      });
+    }
+    if (
+      error instanceof TypeError &&
+      /fetch failed|network/i.test(message)
+    ) {
+      return res.status(502).json({
+        error: "Máy chủ không kết nối được Google Drive. Kiểm tra kết nối mạng của backend.",
+      });
+    }
+    return res.status(502).json({
+      error:
+        "Không tải được ảnh lên Google Drive. Kiểm tra cấu hình backend và nhật ký máy chủ.",
     });
-    await save("puzzleImages", images);
-    return id;
-  });
+  }
+  let result;
+  try {
+    result = await serializeWrite(async () => {
+      const images = await table("puzzleImages");
+      const id = await nextId("puzzleImages", images);
+      images.push({
+        id,
+        name,
+        mimeType: match[1],
+        driveFileId: uploaded,
+        isActive: true,
+        sortOrder: images.length,
+      });
+      await save("puzzleImages", images);
+      return id;
+    });
+  } catch (error) {
+    console.error("Puzzle image metadata could not be saved:", error);
+    return res.status(500).json({
+      error:
+        "Ảnh đã lên Google Drive nhưng không lưu được danh sách ảnh vào Google Sheets. Kiểm tra quyền chỉnh sửa trang tính.",
+    });
+  }
   res.status(201).json({
     id: result,
     name,
@@ -1156,6 +1241,19 @@ app.delete("/api/admin/puzzle/images/:id", requireAdmin, handle(async (req, res)
   });
   if (!deleted) return res.status(404).json({ error: "Không tìm thấy ảnh." });
   res.json({ deleted: true, config: await getPuzzleConfig() });
+}));
+
+app.get("/api/admin/wheel/settings", requireAdmin, handle(async (_req, res) => {
+  res.json({ limit: await getWheelSpinLimit() });
+}));
+
+app.put("/api/admin/wheel/settings", requireAdmin, handle(async (req, res) => {
+  const limit = Number(req.body?.limit);
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+    return res.status(400).json({ error: "Giới hạn lượt quay không hợp lệ." });
+  }
+  await serializeWrite(() => putSetting("lucky_wheel_spin_limit", limit));
+  res.json({ limit });
 }));
 
 app.get("/api/admin/wheel", requireAdmin, handle(async (_req, res) => {

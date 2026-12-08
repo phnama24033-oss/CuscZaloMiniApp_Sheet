@@ -1,5 +1,6 @@
 import Background from "@/components/background";
 import Header from "@/components/header";
+import cuscLogo from "@/static/cusc-logo.png";
 import { PATHS } from "@/constants/path";
 import {
   adminApi,
@@ -12,7 +13,7 @@ import {
 } from "@/services/api";
 import { useEffect, useState } from "react";
 import { downloadFile } from "zmp-sdk/apis";
-import { Page, useNavigate } from "zmp-ui";
+import { Page, useNavigate, useSnackbar } from "zmp-ui";
 
 const ADMIN_TOKEN_KEY = "cusc-zalo-mini-app-admin-token";
 const MAX_ZMP_DOWNLOAD_BASE64_LENGTH = 7_000_000;
@@ -56,8 +57,15 @@ function formatDateInput(value: string) {
   return `${day}/${month}/${year}`;
 }
 
+function adjustQuantity(value: string, delta: number) {
+  const current = value === "" ? 0 : Number(value);
+  if (!Number.isSafeInteger(current)) return value;
+  return String(Math.max(0, current + delta));
+}
+
 export default function AdminPage() {
   const navigate = useNavigate();
+  const { openSnackbar } = useSnackbar();
   const [activeTab, setActiveTab] = useState<AdminTab>("reports");
   const [token, setToken] = useState("");
   const [stats, setStats] = useState<AdminStats | null>(null);
@@ -88,6 +96,8 @@ export default function AdminPage() {
   const [editingWheelLabel, setEditingWheelLabel] = useState("");
   const [editingWheelIsReward, setEditingWheelIsReward] = useState(true);
   const [editingWheelQuantity, setEditingWheelQuantity] = useState("");
+  const [wheelSpinLimit, setWheelSpinLimit] = useState(1);
+  const [savingWheelSettings, setSavingWheelSettings] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<{
     type: "interest" | "wheel";
     id: number;
@@ -124,6 +134,13 @@ export default function AdminPage() {
       setPuzzleConfig(nextPuzzle);
       setPuzzleCooldown(nextPuzzle.cooldownSeconds);
       sessionStorage.setItem(ADMIN_TOKEN_KEY, adminToken);
+
+      try {
+        const wheelSettings = await adminApi.wheelSettings(adminToken);
+        setWheelSpinLimit(wheelSettings.limit);
+      } catch {
+        setWheelSpinLimit(1);
+      }
     } catch (requestError) {
       setError(
         requestError instanceof Error
@@ -132,10 +149,12 @@ export default function AdminPage() {
       );
       if (
         requestError instanceof Error &&
-        requestError.message === "Admin authentication required."
+        (requestError.message === "Admin authentication required." ||
+          requestError.message.includes("(401)"))
       ) {
         sessionStorage.removeItem(ADMIN_TOKEN_KEY);
         setStats(null);
+        setError("Sai mật khẩu quản trị. Vui lòng kiểm tra và thử lại.");
       }
     } finally {
       setLoading(false);
@@ -306,6 +325,27 @@ export default function AdminPage() {
     }
   }
 
+  async function saveWheelSettings(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSavingWheelSettings(true);
+    setError("");
+    try {
+      const result = await adminApi.updateWheelSettings(
+        token,
+        wheelSpinLimit
+      );
+      setWheelSpinLimit(result.limit);
+    } catch (requestError) {
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Không thể lưu giới hạn lượt quay."
+      );
+    } finally {
+      setSavingWheelSettings(false);
+    }
+  }
+
   async function savePuzzleConfig(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSavingPuzzle(true);
@@ -341,8 +381,8 @@ export default function AdminPage() {
     const image = new Image();
     image.onload = () => {
       const canvas = document.createElement("canvas");
-      canvas.width = 720;
-      canvas.height = 960;
+      canvas.width = 480;
+      canvas.height = 640;
       const context = canvas.getContext("2d");
       if (!context) {
         URL.revokeObjectURL(objectUrl);
@@ -375,7 +415,7 @@ export default function AdminPage() {
         canvas.width,
         canvas.height
       );
-      const dataUrl = canvas.toDataURL("image/jpeg", 0.88);
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.78);
       setPuzzleImageName((current) => current || file.name.replace(/\.[^.]+$/, ""));
       setPuzzleImageDataUrl(dataUrl);
       setError("");
@@ -394,6 +434,9 @@ export default function AdminPage() {
       setError("Vui lòng chọn ảnh mới.");
       return;
     }
+    const fileInput = event.currentTarget.querySelector<HTMLInputElement>(
+      'input[type="file"]'
+    );
     setSavingPuzzle(true);
     setError("");
     try {
@@ -406,11 +449,27 @@ export default function AdminPage() {
       setPuzzleCooldown(result.config.cooldownSeconds);
       setPuzzleImageName("");
       setPuzzleImageDataUrl("");
+      if (fileInput) fileInput.value = "";
+      openSnackbar({
+        icon: true,
+        type: "success",
+        text: "Đã thêm ảnh vào trò chơi xếp hình.",
+        duration: 4000,
+      });
     } catch (requestError) {
-      setError(
+      const requestMessage =
         requestError instanceof Error
           ? requestError.message
-          : "Không thể tải ảnh lên."
+          : "Không thể tải ảnh lên.";
+      const isNetworkError =
+        requestError instanceof TypeError &&
+        /load failed|failed to fetch|networkerror|network request failed/i.test(
+          requestMessage
+        );
+      setError(
+        isNetworkError
+          ? "Không kết nối được máy chủ tải ảnh. Vui lòng kiểm tra kết nối, địa chỉ API và cấu hình CORS."
+          : requestMessage
       );
     } finally {
       setSavingPuzzle(false);
@@ -457,12 +516,75 @@ export default function AdminPage() {
   return (
     <Page
       hideScrollbar
-      className="relative overflow-y-scroll overflow-x-hidden bg-layer-layer_background_subtle pb-24"
+      className="relative overflow-y-scroll overflow-x-hidden bg-layer-layer_background_subtle pb-36"
     >
       <Background />
       <div className="relative admin-page">
-        <Header />
-        <main className="mx-4 pb-8">
+        {!stats ? (
+          <>
+            <Header />
+            <main className="mx-auto max-w-lg px-5 pb-32 pt-5">
+              <section className="mx-auto w-full max-w-sm rounded-[32px] bg-gradient-to-br from-blue-300/70 via-white to-violet-200/80 p-px shadow-[0_24px_70px_rgba(27,65,125,0.16)]">
+                <div className="relative overflow-hidden rounded-[31px] bg-white/90 p-6 backdrop-blur-xl">
+                  <div
+                    aria-hidden="true"
+                    className="absolute -right-12 -top-16 h-40 w-40 rounded-full bg-blue-100/80 blur-3xl"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="absolute -bottom-20 -left-12 h-40 w-40 rounded-full bg-violet-100/70 blur-3xl"
+                  />
+                  <div className="relative mx-auto flex h-20 w-40 items-center justify-center rounded-2xl bg-white/90 px-2">
+                    <img
+                      src={cuscLogo}
+                      alt="CUSC Computer Education"
+                      className="h-full w-full object-contain"
+                    />
+                  </div>
+                  <div className="relative mt-4 text-center">
+                    <p className="text-[10px] font-extrabold tracking-[0.2em] text-[#0068FF]">
+                      CUSC Computer Education
+                    </p>
+                    <h1 className="mt-2 text-2xl font-black text-[#123B70]">
+                      Đăng nhập quản trị
+                    </h1>
+                    <p className="mt-2 text-sm leading-5 text-gray-600">
+                      Đăng nhập để quản lý trò chơi và chiến dịch tuyển sinh.
+                    </p>
+                  </div>
+                  <form onSubmit={handleConnect} className="mt-6">
+                    <label
+                      htmlFor="admin-token"
+                      className="mb-2 block text-sm font-bold text-slate-700"
+                    >
+                      Mật khẩu quản trị
+                    </label>
+                    <input
+                      id="admin-token"
+                      type="password"
+                      autoComplete="current-password"
+                      value={token}
+                      onChange={(event) => setToken(event.target.value)}
+                      placeholder="Nhập mật khẩu của bạn"
+                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3.5 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-[#1685FF] focus:bg-white focus:ring-4 focus:ring-blue-100"
+                      required
+                    />
+                    <button
+                      type="submit"
+                      disabled={loading}
+                      className="mt-4 w-full rounded-2xl bg-gradient-to-r from-[#1685FF] to-[#0755B8] px-4 py-3.5 text-sm font-extrabold text-white shadow-lg shadow-blue-200/70 transition hover:brightness-105 disabled:cursor-wait disabled:opacity-60"
+                    >
+                      {loading ? "Đang xác thực..." : "Đăng nhập"}
+                    </button>
+                  </form>
+                </div>
+              </section>
+            </main>
+          </>
+        ) : (
+          <>
+            <Header />
+            <main className="mx-4 pb-8">
           <div className="mb-5 flex items-start justify-between gap-3">
             <div>
               <p className="text-small text-gray-500">TỔNG QUAN</p>
@@ -485,49 +607,6 @@ export default function AdminPage() {
               )}
             </div>
           </div>
-
-          {!stats && (
-            <form
-              onSubmit={handleConnect}
-              className="mb-5 rounded-2xl bg-white p-4 shadow-sm"
-            >
-              <label
-                htmlFor="admin-token"
-                className="mb-2 block text-sm font-semibold text-gray-800"
-              >
-                Mật khẩu quản trị
-              </label>
-              <input
-                id="admin-token"
-                type="password"
-                autoComplete="current-password"
-                value={token}
-                onChange={(event) => setToken(event.target.value)}
-                placeholder="Nhập mật khẩu quản trị"
-                className="w-full rounded-xl border border-gray-200 px-3 py-3 text-sm outline-none focus:border-[#0068FF]"
-                required
-              />
-              <button
-                type="submit"
-                disabled={loading}
-                className="mt-3 w-full rounded-xl bg-[#0068FF] px-4 py-3 font-semibold text-white disabled:opacity-60"
-              >
-                {loading ? "Đang xác thực..." : "Đăng nhập quản trị"}
-              </button>
-              <p className="mt-2 text-xs leading-5 text-gray-500">
-                Mã được lưu trong phiên hiện tại và xóa khi đăng xuất.
-              </p>
-            </form>
-          )}
-
-          {error && (
-            <div
-              role="alert"
-              className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"
-            >
-              {error}
-            </div>
-          )}
 
           {exportMessage && activeTab === "reports" && (
             <p role="status" className="mb-4 rounded-xl bg-green-50 p-3 text-sm text-green-700">
@@ -829,7 +908,58 @@ export default function AdminPage() {
                   Các ô đang khả dụng có xác suất như nhau, tối đa 12 ô và cần
                   giữ ít nhất 2 ô. Ô hết quà sẽ không được chọn khi quay.
                 </p>
-                <form onSubmit={saveWheelSlot} className="mt-3 space-y-3">
+                <form onSubmit={saveWheelSettings} className="mt-3 flex items-end gap-2 rounded-xl bg-blue-50 p-3">
+                  <label className="flex-1 text-xs font-medium text-gray-700">
+                    Số lượt quay cho mỗi người
+                    <div className="mt-1 flex items-center overflow-hidden rounded-xl border border-blue-100 bg-white">
+                      <button
+                        type="button"
+                        aria-label="Giảm số lượt quay"
+                        onClick={() =>
+                          setWheelSpinLimit((value) => Math.max(1, value - 1))
+                        }
+                        className="h-10 w-10 shrink-0 text-lg font-bold text-[#0068FF]"
+                      >
+                        −
+                      </button>
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        step={1}
+                        value={wheelSpinLimit}
+                        onChange={(event) => {
+                          const value = Number(event.currentTarget.value);
+                          if (Number.isSafeInteger(value) && value >= 1 && value <= 100) {
+                            setWheelSpinLimit(value);
+                          }
+                        }}
+                        className="h-10 min-w-0 flex-1 border-x border-blue-100 px-3 text-center text-sm font-semibold text-gray-900 outline-none"
+                      />
+                      <button
+                        type="button"
+                        aria-label="Tăng số lượt quay"
+                        onClick={() =>
+                          setWheelSpinLimit((value) => Math.min(100, value + 1))
+                        }
+                        className="h-10 w-10 shrink-0 text-lg font-bold text-[#0068FF]"
+                      >
+                        +
+                      </button>
+                    </div>
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={savingWheelSettings}
+                    className="h-10 rounded-xl bg-[#0068FF] px-3 text-sm font-semibold text-white disabled:opacity-50"
+                  >
+                    Lưu
+                  </button>
+                </form>
+                <form
+                  onSubmit={saveWheelSlot}
+                  className="mt-3 space-y-2 rounded-xl border border-gray-100 bg-gray-50 p-3"
+                >
                   <input
                     value={
                       editingWheelId === null
@@ -843,69 +973,122 @@ export default function AdminPage() {
                     }
                     maxLength={80}
                     placeholder="Tên ô / phần thưởng"
-                    className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-[#0068FF]"
+                    className="h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm outline-none focus:border-[#0068FF]"
                     required
                   />
-                  <label className="flex items-center gap-2 text-sm text-gray-700">
-                    <input
-                      type="checkbox"
-                      checked={
-                        editingWheelId === null
-                          ? newWheelIsReward
-                          : editingWheelIsReward
-                      }
-                      onChange={(event) =>
-                        editingWheelId === null
-                          ? setNewWheelIsReward(event.target.checked)
-                          : setEditingWheelIsReward(event.target.checked)
-                      }
-                      className="h-4 w-4 accent-[#0068FF]"
-                    />
-                    Đây là ô trúng thưởng
-                  </label>
-                  <label className="block text-xs font-medium text-gray-600">
-                    Số lượng còn lại (để trống nếu không giới hạn)
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      pattern="[0-9]*"
-                      maxLength={16}
-                      value={
-                        editingWheelId === null
-                          ? newWheelQuantity
-                          : editingWheelQuantity
-                      }
-                      onChange={(event) => {
-                        const value = event.currentTarget.value;
-                        if (
-                          !/^\d*$/.test(value) ||
-                          (value !== "" &&
-                            !Number.isSafeInteger(Number(value)))
-                        ) {
-                          return;
+                  <label className="block text-[11px] font-medium text-gray-600">
+                    Số lượng còn lại
+                    <span className="ml-1 font-normal text-gray-400">
+                      (để trống = không giới hạn)
+                    </span>
+                    <div className="mt-1 flex items-center overflow-hidden rounded-lg border border-gray-200 bg-white">
+                      <button
+                        type="button"
+                        aria-label="Giảm số lượng"
+                        onClick={() => {
+                          if (editingWheelId === null) {
+                            setNewWheelQuantity((value) =>
+                              adjustQuantity(value, -1)
+                            );
+                          } else {
+                            setEditingWheelQuantity((value) =>
+                              adjustQuantity(value, -1)
+                            );
+                          }
+                        }}
+                        disabled={
+                          editingWheelId === null
+                            ? !newWheelIsReward
+                            : !editingWheelIsReward
                         }
-                        if (editingWheelId === null) {
-                          setNewWheelQuantity(value);
-                        } else {
-                          setEditingWheelQuantity(value);
+                        className="h-9 w-9 shrink-0 text-lg font-bold text-[#0068FF] disabled:text-gray-300"
+                      >
+                        −
+                      </button>
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        max={Number.MAX_SAFE_INTEGER}
+                        step={1}
+                        value={
+                          editingWheelId === null
+                            ? newWheelQuantity
+                            : editingWheelQuantity
                         }
-                      }}
-                      disabled={
-                        editingWheelId === null
-                          ? !newWheelIsReward
-                          : !editingWheelIsReward
-                      }
-                      placeholder="Không giới hạn"
-                      className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 text-sm text-gray-900 outline-none focus:border-[#0068FF] disabled:bg-gray-100"
-                    />
+                        onChange={(event) => {
+                          const value = event.currentTarget.value;
+                          if (
+                            value !== "" &&
+                            (!Number.isSafeInteger(Number(value)) ||
+                              Number(value) < 0)
+                          ) {
+                            return;
+                          }
+                          if (editingWheelId === null) {
+                            setNewWheelQuantity(value);
+                          } else {
+                            setEditingWheelQuantity(value);
+                          }
+                        }}
+                        disabled={
+                          editingWheelId === null
+                            ? !newWheelIsReward
+                            : !editingWheelIsReward
+                        }
+                        placeholder="Không giới hạn"
+                        className="h-9 min-w-0 flex-1 border-x border-gray-200 px-2 text-center text-sm text-gray-900 outline-none disabled:bg-gray-100"
+                      />
+                      <button
+                        type="button"
+                        aria-label="Tăng số lượng"
+                        onClick={() => {
+                          if (editingWheelId === null) {
+                            setNewWheelQuantity((value) =>
+                              adjustQuantity(value, 1)
+                            );
+                          } else {
+                            setEditingWheelQuantity((value) =>
+                              adjustQuantity(value, 1)
+                            );
+                          }
+                        }}
+                        disabled={
+                          editingWheelId === null
+                            ? !newWheelIsReward
+                            : !editingWheelIsReward
+                        }
+                        className="h-9 w-9 shrink-0 text-lg font-bold text-[#0068FF] disabled:text-gray-300"
+                      >
+                        +
+                      </button>
+                    </div>
                   </label>
-                  <div className="flex gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="flex min-w-0 items-center gap-2 text-xs text-gray-700">
+                      <input
+                        type="checkbox"
+                        checked={
+                          editingWheelId === null
+                            ? newWheelIsReward
+                            : editingWheelIsReward
+                        }
+                        onChange={(event) =>
+                          editingWheelId === null
+                            ? setNewWheelIsReward(event.target.checked)
+                            : setEditingWheelIsReward(event.target.checked)
+                        }
+                        className="h-4 w-4 shrink-0 accent-[#0068FF]"
+                      />
+                      Ô trúng thưởng
+                    </label>
+                    <div className="flex shrink-0 gap-2">
                     <button
                       type="submit"
                       disabled={
                         editingWheelId === null && wheelSlots.length >= 12
                       }
-                      className="rounded-xl bg-[#0068FF] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                      className="h-9 rounded-lg bg-[#0068FF] px-3 text-sm font-semibold text-white disabled:opacity-50"
                     >
                       {editingWheelId === null ? "Thêm ô" : "Lưu ô"}
                     </button>
@@ -913,11 +1096,12 @@ export default function AdminPage() {
                       <button
                         type="button"
                         onClick={() => setEditingWheelId(null)}
-                        className="px-3 text-sm text-gray-500"
+                        className="px-1 text-sm text-gray-500"
                       >
                         Hủy sửa
                       </button>
                     )}
+                    </div>
                   </div>
                 </form>
                 <div className="mt-3 divide-y divide-gray-100">
@@ -1010,36 +1194,51 @@ export default function AdminPage() {
                   </button>
                 </form>
 
-                <form onSubmit={uploadPuzzleImage} className="mt-5 rounded-xl border border-gray-100 p-3">
-                  <p className="text-sm font-semibold text-gray-800">Thêm ảnh mới</p>
-                  <input
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    onChange={handlePuzzleImage}
-                    className="mt-2 block w-full text-xs text-gray-600"
-                  />
-                  {puzzleImageDataUrl && (
-                    <img
-                      src={puzzleImageDataUrl}
-                      alt="Xem trước ảnh ghép hình"
-                      className="mt-3 aspect-[3/4] w-full rounded-lg object-cover"
+                <form
+                  onSubmit={uploadPuzzleImage}
+                  className="mt-4 rounded-xl border border-gray-100 bg-gray-50 p-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="text-sm font-semibold text-gray-800">
+                      Thêm ảnh mới
+                    </p>
+                    <span className="text-right text-[10px] text-gray-500">
+                      PNG, JPG, WEBP · tối đa 10 MB
+                    </span>
+                  </div>
+                  <div className="mt-2 flex items-center gap-3">
+                    {puzzleImageDataUrl && (
+                      <img
+                        src={puzzleImageDataUrl}
+                        alt="Xem trước ảnh ghép hình"
+                        className="h-20 w-16 shrink-0 rounded-lg object-cover"
+                      />
+                    )}
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={handlePuzzleImage}
+                      aria-label="Chọn ảnh ghép hình"
+                      className="min-w-0 flex-1 text-[11px] text-gray-600 file:mr-2 file:rounded-lg file:border-0 file:bg-blue-50 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-[#0068FF]"
                     />
-                  )}
-                  <input
-                    value={puzzleImageName}
-                    onChange={(event) => setPuzzleImageName(event.target.value)}
-                    maxLength={100}
-                    placeholder="Tên ảnh"
-                    className="mt-3 w-full rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-[#0068FF]"
-                    required
-                  />
-                  <button
-                    type="submit"
-                    disabled={savingPuzzle || !puzzleImageDataUrl}
-                    className="mt-3 w-full rounded-xl border border-[#0068FF] px-4 py-2 text-sm font-semibold text-[#0068FF] disabled:opacity-50"
-                  >
-                    Thêm ảnh
-                  </button>
+                  </div>
+                  <div className="mt-2 flex gap-2">
+                    <input
+                      value={puzzleImageName}
+                      onChange={(event) => setPuzzleImageName(event.target.value)}
+                      maxLength={100}
+                      placeholder="Tên ảnh"
+                      className="h-10 min-w-0 flex-1 rounded-lg border border-gray-200 bg-white px-3 text-sm outline-none focus:border-[#0068FF]"
+                      required
+                    />
+                    <button
+                      type="submit"
+                      disabled={savingPuzzle || !puzzleImageDataUrl}
+                      className="h-10 shrink-0 rounded-lg border border-[#0068FF] px-3 text-sm font-semibold text-[#0068FF] disabled:opacity-50"
+                    >
+                      {savingPuzzle ? "Đang tải..." : "Thêm ảnh"}
+                    </button>
+                  </div>
                 </form>
 
                 {puzzleConfig?.images.length ? (
@@ -1047,7 +1246,7 @@ export default function AdminPage() {
                     {puzzleConfig.images.map((image) => (
                       <div key={image.id} className="overflow-hidden rounded-xl border border-gray-100">
                         <img
-                          src={`${getApiBaseUrl()}${image.url}`}
+                          src={`${getApiBaseUrl()}${image.url}?v=${image.id}`}
                           alt={image.name}
                           className="aspect-[3/4] w-full object-cover"
                         />
@@ -1073,38 +1272,6 @@ export default function AdminPage() {
                   </p>
                 )}
               </section>
-
-              {pendingDelete && (
-                <section
-                  role="alertdialog"
-                  aria-label="Xác nhận xóa"
-                  className="mb-5 rounded-2xl border border-red-200 bg-red-50 p-4"
-                >
-                  <p className="text-sm text-red-800">
-                    Xác nhận xóa{" "}
-                    {pendingDelete.type === "interest"
-                      ? "ngành quan tâm"
-                      : "ô vòng quay"}
-                    ? Dữ liệu ngành đã lưu ở hồ sơ học sinh sẽ được giữ nguyên.
-                  </p>
-                  <div className="mt-3 flex justify-end gap-3">
-                    <button
-                      type="button"
-                      onClick={() => setPendingDelete(null)}
-                      className="text-sm text-gray-600"
-                    >
-                      Hủy
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void confirmDelete()}
-                      className="text-sm font-semibold text-red-700"
-                    >
-                      Xác nhận xóa
-                    </button>
-                  </div>
-                </section>
-              )}
 
               <button
                 type="button"
@@ -1273,7 +1440,82 @@ export default function AdminPage() {
               </p>
             </>
           )}
-        </main>
+            </main>
+          </>
+        )}
+        {pendingDelete && (
+          <div
+            className="fixed inset-0 z-[110] flex items-center justify-center bg-black/40 px-4 py-[calc(16px+env(safe-area-inset-bottom,0px))]"
+            role="presentation"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) setPendingDelete(null);
+            }}
+          >
+            <section
+              role="alertdialog"
+              aria-modal="true"
+              aria-label="Xác nhận xóa"
+              className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl"
+            >
+              <h2 className="text-center text-lg font-bold text-gray-900">
+                Xác nhận xóa?
+              </h2>
+              <p className="mt-2 text-center text-sm leading-6 text-gray-500">
+                {pendingDelete.type === "interest"
+                  ? "Ngành quan tâm này sẽ bị xóa khỏi danh mục. Dữ liệu ngành đã lưu ở hồ sơ học sinh sẽ được giữ nguyên."
+                  : "Ô này sẽ bị xóa khỏi cấu hình vòng quay."}
+              </p>
+              <div className="mt-5 grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setPendingDelete(null)}
+                  className="h-11 rounded-xl border border-gray-200 bg-white font-semibold text-gray-700"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void confirmDelete()}
+                  className="h-11 rounded-xl bg-red-500 font-semibold text-white"
+                >
+                  Xác nhận xóa
+                </button>
+              </div>
+            </section>
+          </div>
+        )}
+        {error && (
+          <div
+            className="fixed inset-0 z-[120] flex items-center justify-center bg-black/40 px-4 py-[calc(16px+env(safe-area-inset-bottom,0px))]"
+            role="presentation"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) setError("");
+            }}
+          >
+            <section
+              role="alertdialog"
+              aria-modal="true"
+              aria-label="Thông báo lỗi"
+              className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl"
+            >
+              <h2 className="text-center text-lg font-bold text-red-600">
+                {error.startsWith("Sai mật khẩu")
+                  ? "Đăng nhập thất bại"
+                  : "Không thể hoàn tất"}
+              </h2>
+              <p role="alert" className="mt-2 text-center text-sm leading-6 text-gray-600">
+                {error}
+              </p>
+              <button
+                type="button"
+                onClick={() => setError("")}
+                className="mt-5 h-11 w-full rounded-xl bg-[#0068FF] font-semibold text-white"
+              >
+                Đóng
+              </button>
+            </section>
+          </div>
+        )}
       </div>
     </Page>
   );

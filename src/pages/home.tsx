@@ -171,23 +171,20 @@ export default function HomePage() {
                 </button>
               </div>
             ) : news.length ? (
-              <div className="space-y-3">
+              <div className="space-y-8">
                 {news.map((article) => {
                   const imageSrc = getNewsImageSrc(article.imageUrl);
                   return (
-                    <article
-                      key={article.id}
-                      className="overflow-hidden rounded-2xl bg-white shadow-sm"
-                    >
+                    <article key={article.id}>
                       {imageSrc && (
                         <img
                           src={imageSrc}
                           alt=""
                           loading="lazy"
-                          className="block max-h-80 w-full bg-gray-50 object-contain"
+                          className="block max-h-80 w-full object-contain"
                         />
                       )}
-                      <div className="p-4">
+                      <div className={imageSrc ? "pt-3" : ""}>
                         <h3 className="text-base font-bold text-gray-900">
                           {article.title}
                         </h3>

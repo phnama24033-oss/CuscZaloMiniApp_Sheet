@@ -1,4 +1,6 @@
 import { PATHS } from "@/constants/path";
+import Header from "@/components/header";
+import Background from "@/components/background";
 import {
   profileApi,
   puzzleApi,
@@ -54,6 +56,33 @@ function replacePlay(status: PuzzleStatus, play: PuzzlePlay): PuzzleStatus {
     plays: [...status.plays.filter((item) => item.level !== play.level), play],
     completedLevels,
   };
+}
+
+function loadFirstValidImage(candidates: string[], fallback: string) {
+  return new Promise<string>((resolve) => {
+    let resolved = false;
+    let remaining = candidates.length;
+    const finish = (source: string) => {
+      if (resolved) return;
+      resolved = true;
+      window.clearTimeout(timeout);
+      resolve(source);
+    };
+    const timeout = window.setTimeout(() => finish(fallback), 10000);
+    if (!remaining) {
+      finish(fallback);
+      return;
+    }
+    candidates.forEach((candidate) => {
+      const image = new Image();
+      image.onload = () => finish(candidate);
+      image.onerror = () => {
+        remaining -= 1;
+        if (remaining === 0) finish(fallback);
+      };
+      image.src = candidate;
+    });
+  });
 }
 
 export default function PuzzlePage() {
@@ -201,13 +230,24 @@ export default function PuzzlePage() {
     preparationIdRef.current = preparationId;
     setBusy(true);
     setLevel(selectedLevel);
-    const availableImages = [
-      ...PUZZLE_IMAGES,
-      ...(puzzleConfig?.images ?? []).map(
-        (item) => `${getApiBaseUrl()}${item.url}`
-      ),
-    ];
-    setImage(availableImages[Math.floor(Math.random() * availableImages.length)]);
+    const customImages = (puzzleConfig?.images ?? []).map(
+        (item) =>
+          `${getApiBaseUrl()}${item.url}?v=${encodeURIComponent(String(item.id))}`
+    );
+    const candidates = customImages.length
+      ? [...customImages].sort(() => Math.random() - 0.5)
+      : PUZZLE_IMAGES;
+    const selectedImage = await loadFirstValidImage(candidates, ctuImage);
+    if (preparationId !== preparationIdRef.current) return;
+    if (customImages.length > 0 && selectedImage === ctuImage) {
+      openSnackbar({
+        icon: true,
+        type: "warning",
+        text: "Không tải được ảnh tùy chỉnh, trò chơi sẽ dùng ảnh mẫu.",
+        duration: 5000,
+      });
+    }
+    setImage(selectedImage);
     setPieces(
       Array.from(
         { length: LEVELS[selectedLevel].rows * LEVELS[selectedLevel].columns },
@@ -342,14 +382,15 @@ export default function PuzzlePage() {
   return (
     <Page
       hideScrollbar
-      className="min-h-screen overflow-y-auto bg-[#F4F8FF] pb-24"
+      className="relative min-h-screen overflow-y-auto bg-layer-layer_background_subtle pb-36"
     >
-      <main className="mx-auto max-w-lg px-4 pb-8 pt-10">
+      <Background />
+      <main className="relative z-10 mx-auto max-w-lg px-4 pb-8 pt-2">
         <button
           type="button"
           aria-label="Quay lại"
           disabled={screen === "preparing" && preparationSeconds === 0}
-          className="flex min-h-11 w-11 items-center justify-start text-[#0068FF] disabled:opacity-50"
+          className="mt-12 flex min-h-11 w-11 items-center justify-center rounded-full border border-white/80 bg-white/80 text-[#0068FF] shadow-sm transition hover:bg-white disabled:opacity-50"
           onClick={() =>
             screen === "levels" ? navigate(PATHS.HOME) : goToLevels()
           }
@@ -369,6 +410,7 @@ export default function PuzzlePage() {
             />
           </svg>
         </button>
+        <Header className="!mt-1 px-0 py-1" />
 
         {loading ? (
           <p className="py-16 text-center text-sm text-gray-500">
@@ -376,17 +418,30 @@ export default function PuzzlePage() {
           </p>
         ) : screen === "levels" ? (
           <section>
-            <header className="py-6 text-center">
-              <h1 className="mt-2 text-2xl font-black text-[#0755B8]">
-                XẾP HÌNH
-              </h1>
-              <p className="mt-2 text-sm text-gray-600">
-                Chọn đúng vị trí các mảnh ghép trước khi hết giờ.
-              </p>
+            <header className="mt-3 flex items-center justify-between gap-3 overflow-hidden rounded-3xl bg-gradient-to-br from-[#0755B8] via-[#0878F9] to-[#58A1FF] px-5 py-4 text-white shadow-lg shadow-blue-200/50">
+              <div>
+                <p className="text-[10px] font-extrabold tracking-[0.16em] text-blue-100">
+                  THỬ THÁCH TRÍ NHỚ
+                </p>
+                <h1 className="mt-1 text-2xl font-black">Xếp hình</h1>
+                <p className="mt-1 text-xs leading-4 text-blue-50">
+                  Ghép đúng trước khi hết giờ
+                </p>
+              </div>
+              <div
+                aria-hidden="true"
+                className="grid h-14 w-14 shrink-0 grid-cols-2 gap-1.5 rounded-2xl border border-white/20 bg-white/10 p-2.5"
+              >
+                <span className="rounded-md bg-white/95" />
+                <span className="rounded-md bg-blue-200" />
+                <span className="rounded-md bg-blue-100" />
+                <span className="rounded-md bg-white/60" />
+              </div>
             </header>
-            <div className="space-y-4">
+            <div className="mt-3 space-y-3">
               <LevelCard
                 level={1}
+                previewImage={cuscImage}
                 play={levelOnePlay}
                 hasCompleted={levelOneCompleted}
                 now={now}
@@ -396,6 +451,7 @@ export default function PuzzlePage() {
               />
               <LevelCard
                 level={2}
+                previewImage={aptechImage}
                 play={levelTwoPlay}
                 hasCompleted={levelTwoCompleted}
                 now={now}
@@ -405,7 +461,7 @@ export default function PuzzlePage() {
                 onShowGift={() => showGift(2)}
               />
             </div>
-            <p className="mt-4 rounded-xl bg-blue-50 p-4 text-xs leading-5 text-blue-900">
+            <p className="mt-3 rounded-xl border border-blue-100 bg-white/70 px-3 py-2.5 text-[11px] leading-4 text-blue-900">
               Mỗi cấp chỉ có một lượt chơi. Hoàn thành cấp 1 để mở cấp 2 với
               thử thách khó hơn và phần quà hấp dẫn hơn.
             </p>
@@ -431,6 +487,10 @@ export default function PuzzlePage() {
               <img
                 src={image}
                 alt="Ảnh mẫu để chuẩn bị ghép hình"
+                onError={(event) => {
+                  event.currentTarget.onerror = null;
+                  event.currentTarget.src = ctuImage;
+                }}
                 className="mx-auto max-h-72 max-w-full rounded-xl object-contain"
               />
               <span className="absolute left-4 top-4 rounded-full bg-white/95 px-3 py-1 text-[10px] font-extrabold tracking-wider text-[#0755B8] shadow-sm">
@@ -532,6 +592,10 @@ export default function PuzzlePage() {
                   <img
                     src={image}
                     alt="Ảnh mẫu của bàn ghép hình"
+                    onError={(event) => {
+                      event.currentTarget.onerror = null;
+                      event.currentTarget.src = ctuImage;
+                    }}
                     className="mx-auto mt-3 aspect-[3/4] w-full rounded-lg object-cover"
                   />
                   <p className="mt-3 text-sm text-gray-600">
@@ -579,6 +643,7 @@ function formatCooldown(seconds: number) {
 
 function LevelCard({
   level,
+  previewImage,
   play,
   hasCompleted,
   now,
@@ -588,6 +653,7 @@ function LevelCard({
   onShowGift,
 }: {
   level: PuzzleLevel;
+  previewImage: string;
   play: PuzzlePlay | undefined;
   hasCompleted: boolean;
   now: number;
@@ -607,86 +673,108 @@ function LevelCard({
 
   return (
     <article
-      className={`rounded-2xl border bg-white p-4 shadow-sm ${
-        locked ? "border-gray-200 opacity-70" : "border-blue-100"
+      className={`flex gap-3 rounded-3xl border-2 bg-gradient-to-br from-white to-blue-50/80 p-3 shadow-md shadow-blue-950/10 transition ${
+        locked ? "border-slate-200 opacity-75" : "border-white"
       }`}
     >
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-extrabold text-[#0755B8]">
-            Cấp {level}
-          </h2>
-          <p className="mt-1 text-sm text-gray-600">
-            Ghép {config.rows} × {config.columns} · {config.seconds} giây
-          </p>
-          <p className="mt-1 text-xs font-semibold text-amber-700">
-            {config.prize}
-          </p>
-        </div>
-        <span
-          className={`rounded-full px-3 py-1 text-xs font-bold ${
-            completed
-              ? "bg-green-50 text-green-700"
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex items-center gap-2">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-blue-50 text-sm font-black text-[#0068FF]">
+            0{level}
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-base font-extrabold leading-5 text-[#0755B8]">
+              Cấp {level}
+            </h2>
+            <p className="mt-0.5 text-[11px] text-gray-600">
+              Ghép {config.rows} × {config.columns} · {config.seconds} giây
+            </p>
+          </div>
+          <span
+            className={`shrink-0 rounded-full px-2 py-1 text-[9px] font-extrabold ${
+              completed
+                ? "bg-green-50 text-green-700"
+                : locked
+                  ? "bg-gray-100 text-gray-500"
+                  : used
+                    ? "bg-gray-100 text-gray-600"
+                    : "border border-amber-300 bg-yellow-100 text-[#0755B8]"
+            }`}
+          >
+            {completed
+              ? "Hoàn thành"
               : locked
-                ? "bg-gray-100 text-gray-500"
-                : used
-                  ? "bg-gray-100 text-gray-600"
-                  : "bg-blue-50 text-[#0068FF]"
+                ? "Đã khóa"
+                : inProgress
+                  ? "Đang chơi"
+                  : play?.status === "failed"
+                    ? "Đã kết thúc"
+                    : "Sẵn sàng"}
+          </span>
+        </div>
+        <p className="mt-1.5 text-[11px] font-extrabold text-amber-700">
+          {config.prize}
+        </p>
+        {locked && (
+          <p className="mt-1 text-[10px] leading-4 text-gray-500">
+            Hoàn thành cấp 1 để mở khóa.
+          </p>
+        )}
+        {play?.status === "failed" && (
+          <p className="mt-1 text-[10px] leading-4 text-red-600">
+            {coolingDown
+              ? `Chơi lại sau ${formatCooldown(retrySeconds)}.`
+              : "Bạn có thể chơi lại cấp này."}
+          </p>
+        )}
+        {completed && coolingDown && (
+          <p className="mt-1 text-[10px] leading-4 text-amber-700">
+            Có thể chơi lại sau {formatCooldown(retrySeconds)}.
+          </p>
+        )}
+        <div
+          className={`mt-auto grid gap-1.5 pt-2 ${
+            completed ? "grid-cols-2" : "grid-cols-1"
           }`}
         >
-          {completed
-            ? "Hoàn thành"
-            : locked
-              ? "Đã khóa"
+          <button
+            type="button"
+            disabled={disabled || locked || inProgress || coolingDown}
+            className="min-h-9 rounded-xl bg-gradient-to-b from-[#FFE82F] to-[#FFB21B] px-2 py-2 text-[10px] font-black text-[#073CB8] shadow-[0_3px_0_#D99100] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:bg-none disabled:text-gray-600 disabled:shadow-[0_3px_0_#9CA3AF]"
+            onClick={onPlay}
+          >
+            {locked
+              ? "CHƯA MỞ KHÓA"
               : inProgress
-                ? "Đang chơi"
-                : play?.status === "failed"
-                  ? "Đã kết thúc"
-                  : "Sẵn sàng"}
-        </span>
+                ? "ĐANG TRONG LƯỢT"
+                : coolingDown
+                  ? `CHƠI LẠI ${formatCooldown(retrySeconds)}`
+                  : used
+                    ? "CHƠI LẠI"
+                    : "BẮT ĐẦU CHƠI"}
+          </button>
+          {completed && (
+            <button
+              type="button"
+              className="min-h-9 rounded-xl border border-[#0068FF] bg-blue-50/70 px-2 py-2 text-[10px] font-black text-[#0068FF]"
+              onClick={onShowGift}
+            >
+              XEM HỘP QUÀ
+            </button>
+          )}
+        </div>
       </div>
-      {locked && (
-        <p className="mt-3 text-xs text-gray-500">
-          Hoàn thành cấp 1 để mở khóa cấp này.
-        </p>
-      )}
-      {play?.status === "failed" && (
-        <p className="mt-3 text-xs text-red-600">
-          {coolingDown
-            ? `Có thể chơi lại sau ${formatCooldown(retrySeconds)}.`
-            : "Bạn có thể chơi lại cấp này."}
-        </p>
-      )}
-      {completed && coolingDown && (
-        <p className="mt-3 text-xs text-amber-700">
-          Có thể chơi lại sau {formatCooldown(retrySeconds)}.
-        </p>
-      )}
-      <button
-        type="button"
-        disabled={disabled || locked || inProgress || coolingDown}
-        className="mt-4 w-full rounded-xl bg-[#0068FF] px-4 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:bg-gray-300"
-        onClick={onPlay}
-      >
-        {locked
-          ? "CHƯA MỞ KHÓA"
-          : inProgress
-            ? "ĐANG TRONG LƯỢT CHƠI"
-            : coolingDown
-              ? `CHƠI LẠI SAU ${formatCooldown(retrySeconds)}`
-              : used
-                ? "CHƠI LẠI"
-                : "BẮT ĐẦU CHƠI"}
-      </button>
-      {completed && (
-        <button
-          type="button"
-          className="mt-2 w-full rounded-xl border border-[#0068FF] px-4 py-3 text-sm font-bold text-[#0068FF]"
-          onClick={onShowGift}
-        >
-          XEM HỘP QUÀ
-        </button>
-      )}
+      <div className="flex w-[92px] shrink-0 items-center justify-center self-stretch rounded-2xl border-[3px] border-amber-400 bg-white p-2 shadow-inner">
+        <img
+          src={previewImage}
+          alt={`Hình minh họa cấp ${level}`}
+          onError={(event) => {
+            event.currentTarget.onerror = null;
+            event.currentTarget.src = ctuImage;
+          }}
+          className="max-h-28 w-full rounded-lg object-contain"
+        />
+      </div>
     </article>
   );
 }

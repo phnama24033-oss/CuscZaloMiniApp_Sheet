@@ -1,4 +1,6 @@
 import SlotMachine from "@/components/slot-machine";
+import Header from "@/components/header";
+import Background from "@/components/background";
 import { PATHS } from "@/constants/path";
 import { profileApi } from "@/services/api";
 import { useEffect } from "react";
@@ -16,13 +18,14 @@ export default function WheelPage() {
   return (
     <Page
       hideScrollbar
-      className="relative overflow-y-scroll overflow-x-hidden bg-gradient-to-b from-[#EAF3FF] to-white pb-24"
+      className="relative overflow-y-scroll overflow-x-hidden bg-gradient-to-b from-[#EAF3FF] to-white pb-36"
     >
-      <main className="relative mx-auto max-w-lg px-4 pb-8">
+      <Background />
+      <main className="relative z-10 mx-auto max-w-lg px-4 pb-8">
         <button
           type="button"
           aria-label="Quay lại trang chủ"
-          className="mt-10 flex h-11 w-11 items-center justify-start text-[#0068FF]"
+          className="mt-12 flex h-11 w-11 items-center justify-center rounded-full border border-white/80 bg-white/80 text-[#0068FF] shadow-sm transition hover:bg-white"
           onClick={() => navigate(PATHS.HOME)}
         >
           <svg
@@ -40,6 +43,7 @@ export default function WheelPage() {
             />
           </svg>
         </button>
+        <Header className="!mt-1 px-0 py-1" />
         <TitleSection />
         <SlotMachine />
         <RuleNoteSection />
@@ -50,13 +54,15 @@ export default function WheelPage() {
 
 function TitleSection() {
   return (
-    <header className="flex flex-col items-center pt-10 text-center">
-      <div className="font-black italic text-xl text-[#0068FF]">CUSC</div>
-      <h1 className="mt-1 text-3xl font-black text-[#0755B8]">
+    <header className="mt-4 rounded-3xl border border-white/80 bg-white/65 px-4 py-5 text-center shadow-sm backdrop-blur">
+      <span className="inline-flex rounded-full bg-blue-50 px-3 py-1 text-[10px] font-extrabold tracking-[0.16em] text-[#0068FF]">
+        THỬ VẬN MAY
+      </span>
+      <h1 className="mt-3 text-2xl font-black leading-tight text-[#0755B8] sm:text-3xl">
         VÒNG QUAY MAY MẮN
       </h1>
-      <p className="mt-2 text-sm text-gray-600">
-        Chạm để quay và khám phá phần quà của bạn
+      <p className="mx-auto mt-2 max-w-xs text-sm leading-5 text-gray-600">
+        Chạm quay và khám phá phần quà dành cho bạn
       </p>
     </header>
   );
@@ -64,7 +70,7 @@ function TitleSection() {
 
 function RuleNoteSection() {
   return (
-    <section className="mt-6 rounded-2xl bg-white p-4 shadow-sm">
+    <section className="mt-5 rounded-2xl border border-white/80 bg-white/80 p-4 shadow-sm backdrop-blur">
       <h2 className="font-bold text-[#0755B8]">Thể lệ tham gia</h2>
       <ul className="mt-3 list-disc space-y-2 pl-5 text-sm leading-5 text-gray-600">
         <li>

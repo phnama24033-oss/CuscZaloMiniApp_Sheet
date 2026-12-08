@@ -51,7 +51,7 @@ function WheelGraphic({
   const segmentAngle = 360 / slots.length;
 
   return (
-    <div className="relative mx-auto w-full max-w-[340px]">
+    <div className="relative mx-auto w-full max-w-[320px]">
       <div className="wheel-pointer" aria-hidden="true" />
       <svg
         viewBox="0 0 300 300"
@@ -146,6 +146,9 @@ export default function SlotMachine() {
   const [spinning, setSpinning] = useState(false);
   const [checkingSpin, setCheckingSpin] = useState(true);
   const [spinUsed, setSpinUsed] = useState(false);
+  const [spinCount, setSpinCount] = useState(0);
+  const [spinLimit, setSpinLimit] = useState(1);
+  const [spinRemaining, setSpinRemaining] = useState(1);
   const [rotation, setRotation] = useState(0);
   const [outcome, setOutcome] = useState<SpinResult | null>(null);
   const currentRotation = useRef(0);
@@ -186,7 +189,32 @@ export default function SlotMachine() {
     gameApi
       .status()
       .then((status) => {
-        if (active && status) setSpinUsed(status.used);
+        if (active && status) {
+          const limit =
+            typeof status.limit === "number" &&
+            Number.isSafeInteger(status.limit) &&
+            status.limit >= 1
+              ? status.limit
+              : 1;
+          const count =
+            typeof status.count === "number" &&
+            Number.isSafeInteger(status.count) &&
+            status.count >= 0
+              ? status.count
+              : status.used
+              ? limit
+              : 0;
+          const remaining =
+            typeof status.remaining === "number" &&
+            Number.isSafeInteger(status.remaining) &&
+            status.remaining >= 0
+              ? status.remaining
+              : Math.max(0, limit - count);
+          setSpinUsed(status.used || count >= limit);
+          setSpinCount(count);
+          setSpinLimit(limit);
+          setSpinRemaining(remaining);
+        }
       })
       .catch((error: unknown) => {
         if (!active) return;
@@ -220,7 +248,12 @@ export default function SlotMachine() {
 
     try {
       const result = await gameApi.spin();
-      setSpinUsed(true);
+      setSpinCount((count) => {
+        const nextCount = count + 1;
+        setSpinRemaining(Math.max(0, spinLimit - nextCount));
+        setSpinUsed(nextCount >= spinLimit);
+        return nextCount;
+      });
       const nextSlots = result.wheel;
       if (nextSlots.length < 2 || result.slotIndex >= nextSlots.length) {
         throw new Error("Cấu hình vòng quay từ máy chủ không hợp lệ.");
@@ -250,31 +283,47 @@ export default function SlotMachine() {
       }, 5100);
     } catch (error) {
       setSpinning(false);
-      if (error instanceof Error && error.message.includes("lượt quay duy nhất")) {
+      if (
+        error instanceof Error &&
+        (error.message.includes("hết") ||
+          error.message.includes("lượt quay duy nhất"))
+      ) {
         setSpinUsed(true);
       }
       openSnackbar({
         icon: true,
         type: "error",
         text:
-          error instanceof Error ? error.message : "Không thể quay thưởng.",
+          error instanceof Error &&
+          (error.message.includes("hết") ||
+            error.message.includes("lượt quay duy nhất"))
+            ? "Bạn đã sử dụng hết lượt quay."
+            : error instanceof Error
+            ? error.message
+            : "Không thể quay thưởng.",
         duration: 5000,
       });
     }
   };
 
   return (
-    <div className="grid justify-items-center gap-5 p-3">
+    <div className="mt-4 grid justify-items-center gap-4">
       {loading ? (
-        <div className="grid aspect-square w-full max-w-[340px] place-items-center rounded-full bg-white/80 text-sm text-gray-500">
+        <div className="grid aspect-square w-full max-w-[320px] place-items-center rounded-full border-8 border-white/80 bg-white/70 text-sm text-gray-500 shadow-lg">
           Đang tải vòng quay...
         </div>
       ) : slots.length < 2 ? (
-        <div className="w-full rounded-2xl bg-white p-5 text-center text-sm text-gray-600">
+        <div className="w-full rounded-2xl border border-white/80 bg-white/85 p-5 text-center text-sm text-gray-600 shadow-sm">
           Vòng quay không còn đủ 2 ô khả dụng. Vui lòng liên hệ quản trị viên.
         </div>
       ) : (
         <WheelGraphic slots={slots} rotation={rotation} spinning={spinning} />
+      )}
+
+      {!checkingSpin && !loading && (
+        <p className="rounded-full border border-white/80 bg-white/85 px-5 py-2 text-sm font-bold text-[#0755B8] shadow-sm">
+          Còn {spinRemaining}/{spinLimit} lượt quay
+        </p>
       )}
 
       <button
@@ -283,7 +332,7 @@ export default function SlotMachine() {
         disabled={
           spinning || spinUsed || checkingSpin || loading || slots.length < 2
         }
-        className="rounded-full bg-[#0068FF] px-10 py-3 font-bold text-white shadow-lg disabled:opacity-60"
+        className="w-full max-w-[320px] rounded-2xl bg-gradient-to-r from-[#0878F9] to-[#0755B8] px-8 py-3.5 text-sm font-extrabold tracking-wide text-white shadow-[0_12px_24px_rgba(0,104,255,0.24)] transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60"
       >
         {spinning
           ? "Đang quay..."
@@ -296,12 +345,12 @@ export default function SlotMachine() {
 
       {spinUsed && !spinning && (
         <p className="text-center text-sm text-gray-600">
-          Mỗi người chơi chỉ có một lượt quay. Bạn đã sử dụng lượt này.
+          Bạn đã sử dụng hết lượt quay.
         </p>
       )}
 
       {outcome && !spinning && (
-        <div className="w-full rounded-2xl bg-white p-4 text-center shadow">
+        <div className="w-full max-w-[320px] rounded-2xl border border-white/80 bg-white/85 p-4 text-center shadow-sm">
           <div role="status">
             <p className="text-sm text-gray-500">
               Ô số {outcome.slotIndex + 1}

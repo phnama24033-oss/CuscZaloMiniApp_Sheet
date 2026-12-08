@@ -66,7 +66,7 @@ export default function ProfilePage() {
     setProfile(null);
     setRewards([]);
     setShowLogoutConfirm(false);
-    navigate(PATHS.HOME);
+    navigate(PATHS.REGISTER);
   };
 
   const initials = profile?.name
@@ -147,41 +147,62 @@ export default function ProfilePage() {
         <main className="mx-4 space-y-4">
           {profile ? (
             <>
-              <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0068FF] to-[#2F80ED] px-5 pb-5 pt-6 text-white shadow-lg">
-                <div className="absolute -right-8 -top-10 h-28 w-28 rounded-full bg-white/10" />
+              <section className="relative overflow-hidden rounded-[28px] bg-gradient-to-br from-[#0755B8] via-[#0878F9] to-[#58A1FF] p-5 text-white shadow-lg shadow-blue-200/50">
+                <div className="absolute -right-10 -top-12 h-36 w-36 rounded-full bg-white/10" />
+                <div className="absolute -bottom-16 left-1/3 h-32 w-32 rounded-full bg-cyan-200/10" />
                 <div className="relative flex items-center gap-4">
-                  <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full border-4 border-white/30 bg-white text-xl font-bold text-[#0068FF] shadow-md">
+                  <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-white/40 bg-white/95 text-xl font-black text-[#0068FF] shadow-lg">
                     {initials}
                   </div>
-                  <div className="min-w-0">
-                    <p className="text-xs font-medium text-blue-100">Hồ sơ cá nhân</p>
-                    <h1 className="mt-1 break-words text-xl font-bold">{profile.name}</h1>
-                    <p className="mt-1 text-sm text-blue-50">{profile.school}</p>
+                  <div className="relative min-w-0">
+                    <p className="text-[10px] font-extrabold tracking-[0.16em] text-blue-100">
+                      HỒ SƠ HỌC SINH
+                    </p>
+                    <h1 className="mt-1 break-words text-xl font-black">
+                      {profile.name}
+                    </h1>
+                    <p className="mt-1 truncate text-sm text-blue-50">
+                      {profile.school}
+                    </p>
+                  </div>
+                </div>
+                <div className="relative mt-5 grid grid-cols-2 gap-2">
+                  <div className="rounded-2xl border border-white/15 bg-white/15 p-3 backdrop-blur-sm">
+                    <div className="flex items-center gap-2">
+                      <ProfileIcon name="gift" className="h-4 w-4 text-blue-100" />
+                      <p className="text-[11px] font-medium text-blue-50">
+                        Phần thưởng
+                      </p>
+                    </div>
+                    <p className="mt-1 text-xl font-black">{rewards.length}</p>
+                  </div>
+                  <div className="min-w-0 rounded-2xl border border-white/15 bg-white/15 p-3 backdrop-blur-sm">
+                    <div className="flex items-center gap-2">
+                      <ProfileIcon name="school" className="h-4 w-4 text-blue-100" />
+                      <p className="text-[11px] font-medium text-blue-50">
+                        Ngành quan tâm
+                      </p>
+                    </div>
+                    <p className="mt-1 truncate text-sm font-bold">
+                      {profile.major || "Chưa cập nhật"}
+                    </p>
                   </div>
                 </div>
               </section>
 
-              <section className="grid grid-cols-2 gap-3">
-                <div className="rounded-2xl bg-white p-4 shadow-sm">
-                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-[#0068FF]">
-                    <ProfileIcon name="gift" />
-                  </div>
-                  <p className="mt-3 text-2xl font-bold text-gray-900">{rewards.length}</p>
-                  <p className="mt-0.5 text-xs text-gray-500">Phần thưởng</p>
-                </div>
-                <div className="rounded-2xl bg-white p-4 shadow-sm">
-                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-50 text-violet-600">
-                    <ProfileIcon name="school" />
-                  </div>
-                  <p className="mt-3 truncate text-sm font-bold text-gray-900">{profile.major}</p>
-                  <p className="mt-0.5 text-xs text-gray-500">Ngành quan tâm</p>
-                </div>
-              </section>
-
-              <section className="rounded-2xl bg-white p-4 shadow-sm">
+              <section className="rounded-3xl border border-white/90 bg-white/85 p-4 shadow-sm backdrop-blur">
                 <div className="mb-2 flex items-center justify-between">
-                  <h2 className="font-bold text-gray-900">Thông tin liên hệ</h2>
-                  <span className="rounded-full bg-green-50 px-2.5 py-1 text-xs font-semibold text-green-700">Đã đăng ký</span>
+                  <div>
+                    <p className="text-[10px] font-extrabold tracking-[0.14em] text-[#0068FF]">
+                      THÔNG TIN CÁ NHÂN
+                    </p>
+                    <h2 className="mt-1 font-bold text-gray-900">
+                      Thông tin liên hệ
+                    </h2>
+                  </div>
+                  <span className="rounded-full bg-green-50 px-2.5 py-1 text-[10px] font-bold text-green-700">
+                    Đã đăng ký
+                  </span>
                 </div>
                 <dl className="divide-y divide-gray-100">
                   {[
@@ -204,7 +225,7 @@ export default function ProfilePage() {
                 </dl>
               </section>
 
-              <section className="rounded-2xl bg-white p-4 shadow-sm">
+              <section className="rounded-3xl border border-white/90 bg-white/85 p-4 shadow-sm backdrop-blur">
                 <div className="flex items-center justify-between">
                   <h2 className="font-bold text-gray-900">Phần thưởng đã nhận</h2>
                   {rewards.length > 0 && (
@@ -238,14 +259,20 @@ export default function ProfilePage() {
                     ))}
                   </ul>
                 ) : (
-                  <div className="mt-4 rounded-xl bg-gray-50 px-4 py-5 text-center">
-                    <p className="text-sm text-gray-500">Bạn chưa nhận được phần thưởng nào.</p>
+                  <div className="mt-4 flex items-center gap-3 rounded-2xl bg-blue-50/70 p-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-[#0068FF] shadow-sm">
+                      <ProfileIcon name="gift" />
+                    </div>
+                    <p className="text-sm leading-5 text-gray-600">
+                      Bạn chưa nhận được phần thưởng nào. Hãy tham gia trò chơi
+                      để thử vận may nhé!
+                    </p>
                   </div>
                 )}
               </section>
 
               <Button
-                className="!h-12 w-full !rounded-xl !border !border-red-200 !bg-red-50 !text-red-600"
+                className="!h-12 w-full !rounded-2xl !border !border-red-100 !bg-white/80 !text-red-600 shadow-sm"
                 onClick={() => setShowLogoutConfirm(true)}
               >
                 <span className="flex items-center justify-center gap-2">
@@ -255,20 +282,30 @@ export default function ProfilePage() {
               </Button>
             </>
           ) : (
-            <section className="mt-2 rounded-3xl bg-white px-6 py-10 text-center shadow-sm">
-              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-blue-50 text-[#0068FF]">
-                <ProfileIcon name="school" className="h-8 w-8" />
+            <section className="relative mt-3 overflow-hidden rounded-[28px] border border-white/90 bg-white/80 px-6 py-8 text-center shadow-lg shadow-blue-100/60 backdrop-blur">
+              <div className="absolute -right-10 -top-12 h-32 w-32 rounded-full bg-blue-100/70 blur-2xl" />
+              <div className="absolute -bottom-16 -left-10 h-32 w-32 rounded-full bg-violet-100/60 blur-2xl" />
+              <div className="relative">
+                <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-[#0878F9] to-[#0755B8] text-white shadow-lg shadow-blue-200/70">
+                  <ProfileIcon name="school" className="h-8 w-8" />
+                </div>
+                <p className="mt-5 text-[10px] font-extrabold tracking-[0.16em] text-[#0068FF]">
+                  HỒ SƠ CỦA BẠN
+                </p>
+                <h1 className="mt-2 text-xl font-black text-[#123B70]">
+                  Chưa có hồ sơ cá nhân
+                </h1>
+                <p className="mx-auto mt-2 max-w-xs text-sm leading-5 text-gray-600">
+                  Đăng ký để lưu thông tin, theo dõi phần thưởng và tham gia
+                  các trò chơi.
+                </p>
+                <Button
+                  className="mt-5 w-full !h-12 !rounded-2xl !bg-button-primary !text-white shadow-lg shadow-blue-200/70"
+                  onClick={() => navigate(PATHS.REGISTER)}
+                >
+                  Tạo hồ sơ ngay
+                </Button>
               </div>
-              <h1 className="mt-4 text-lg font-bold text-gray-900">Chưa có hồ sơ cá nhân</h1>
-              <p className="mx-auto mt-2 max-w-xs text-sm text-gray-500">
-                Đăng ký để lưu thông tin và nhận phần thưởng từ các trò chơi.
-              </p>
-              <Button
-                className="mt-5 w-full !rounded-xl !bg-button-primary !text-white"
-                onClick={() => navigate(PATHS.HOME)}
-              >
-                Đăng ký ngay
-              </Button>
             </section>
           )}
         </main>

@@ -1,7 +1,15 @@
-export default function Header() {
+import partnerLogos from "@/static/partner-logos.png";
+
+export default function Header({ className = "" }: { className?: string }) {
   return (
-    <div className="header h-12 flex items-center px-4">
-      <div className="text-title">CUSC</div>
-    </div>
+    <header
+      className={`header relative z-10 mx-auto flex w-full max-w-lg items-center px-3 py-2 ${className}`}
+    >
+      <img
+        src={partnerLogos}
+        alt="Đại học Cần Thơ, CUSC, Aptech và Arena"
+        className="block h-auto w-full rounded-xl bg-white shadow-sm"
+      />
+    </header>
   );
 }
