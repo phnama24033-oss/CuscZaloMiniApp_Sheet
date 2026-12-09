@@ -62,6 +62,32 @@ function normalizeText(value) {
     : "";
 }
 
+function googleDriveImageId(value) {
+  if (typeof value !== "string") return null;
+  try {
+    const url = new URL(value);
+    if (url.hostname !== "drive.google.com") return null;
+    return (
+      url.pathname.match(/^\/file\/d\/([^/]+)/)?.[1] ||
+      url.searchParams.get("id")
+    );
+  } catch {
+    return null;
+  }
+}
+
+function googleDriveImageName(value) {
+  if (
+    typeof value !== "string" ||
+    !value.trim() ||
+    /^[a-z][a-z\d+.-]*:/i.test(value) ||
+    value.startsWith("asset:")
+  ) {
+    return null;
+  }
+  return value.trim();
+}
+
 function normalizeSearch(value) {
   return normalizeText(value)
     .normalize("NFD")
@@ -455,6 +481,127 @@ app.get("/api/news/images/:key", handle(async (req, res) => {
   res.send(image);
 }));
 
+async function sendNewsDriveImage(res, driveFileId) {
+  let response;
+  try {
+    response = await fetch(
+      `https://drive.google.com/uc?export=view&id=${encodeURIComponent(driveFileId)}`
+    );
+  } catch (error) {
+    console.error("Could not fetch the published Google Drive news image:", error);
+    return res.status(502).json({ error: "Không tải được ảnh từ Google Drive." });
+  }
+  if (!response.ok) {
+    console.error(
+      `Google Drive news image request failed (${response.status}).`
+    );
+    return res.status(502).json({ error: "Google Drive không trả về ảnh." });
+  }
+
+  const contentType = response.headers
+    .get("content-type")
+    ?.split(";")[0]
+    .trim()
+    .toLowerCase();
+  if (
+    !["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif"].includes(
+      contentType
+    )
+  ) {
+    return res.status(502).json({ error: "Link Drive không trỏ đến file ảnh." });
+  }
+  const contentLength = Number(response.headers.get("content-length"));
+  const maxBytes = 10 * 1024 * 1024;
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    return res.status(413).json({ error: "Ảnh tin tức vượt quá 10 MB." });
+  }
+  const reader = response.body?.getReader();
+  if (!reader) {
+    return res.status(502).json({ error: "Không đọc được ảnh từ Google Drive." });
+  }
+  const chunks = [];
+  let totalBytes = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    totalBytes += value.byteLength;
+    if (totalBytes > maxBytes) {
+      await reader.cancel();
+      return res.status(413).json({ error: "Ảnh tin tức vượt quá 10 MB." });
+    }
+    chunks.push(Buffer.from(value));
+  }
+  if (totalBytes === 0) {
+    return res.status(413).json({ error: "Ảnh tin tức vượt quá 10 MB." });
+  }
+  const image = Buffer.concat(chunks, totalBytes);
+
+  res.setHeader("Content-Type", contentType);
+  res.setHeader("Content-Length", image.length);
+  res.setHeader("Cache-Control", "public, max-age=3600");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.send(image);
+}
+
+app.get("/api/news/drive-images/by-name", handle(async (req, res) => {
+  const imageName =
+    typeof req.query.name === "string" ? req.query.name.trim() : "";
+  if (!imageName || imageName.length > 255) {
+    return res.status(400).json({ error: "Tên ảnh Google Drive không hợp lệ." });
+  }
+  const rows = await table("news");
+  if (
+    !rows.some(
+      (row) =>
+        asBoolean(row.isPublished) &&
+        typeof row.imageUrl === "string" &&
+        row.imageUrl.trim() === imageName
+    )
+  ) {
+    return res.status(404).json({ error: "Không tìm thấy ảnh tin tức." });
+  }
+
+  let matches;
+  try {
+    matches = await store.findImagesByName(imageName);
+  } catch (error) {
+    console.error("Could not search Google Drive for a news image:", error);
+    return res.status(502).json({
+      error:
+        "Không tìm được ảnh theo tên. Hãy chia sẻ file với Service Account và kiểm tra quyền Google Drive API.",
+    });
+  }
+  if (matches.length === 0) {
+    return res.status(404).json({
+      error:
+        "Không tìm thấy ảnh. Tên trong Sheet phải khớp tên file Drive và file cần được chia sẻ với Service Account.",
+    });
+  }
+  if (matches.length > 1) {
+    return res.status(409).json({
+      error: "Có nhiều ảnh trùng tên trong Drive. Hãy đổi tên file để duy nhất.",
+    });
+  }
+  return sendNewsDriveImage(res, matches[0].id);
+}));
+
+app.get("/api/news/drive-images/:id", handle(async (req, res) => {
+  const driveFileId = req.params.id;
+  if (!/^[A-Za-z0-9_-]{10,256}$/.test(driveFileId)) {
+    return res.status(400).json({ error: "Mã ảnh Google Drive không hợp lệ." });
+  }
+  const rows = await table("news");
+  const isPublishedNewsImage = rows.some(
+    (row) =>
+      asBoolean(row.isPublished) &&
+      googleDriveImageId(row.imageUrl) === driveFileId
+  );
+  if (!isPublishedNewsImage) {
+    return res.status(404).json({ error: "Không tìm thấy ảnh tin tức." });
+  }
+  return sendNewsDriveImage(res, driveFileId);
+}));
+
 app.get("/api/news", handle(async (req, res) => {
   const rows = await table("news");
   const apiBaseUrl =
@@ -474,6 +621,9 @@ app.get("/api/news", handle(async (req, res) => {
         const asset = Object.hasOwn(NEWS_IMAGE_ASSETS, imageAlias)
           ? NEWS_IMAGE_ASSETS[imageAlias]
           : null;
+        const driveFileId = googleDriveImageId(imageAlias);
+        const driveImageName =
+          !asset && !driveFileId ? googleDriveImageName(imageAlias) : null;
         return {
           id: asNumber(row.id),
           title: normalizeText(row.title),
@@ -481,7 +631,11 @@ app.get("/api/news", handle(async (req, res) => {
           content: typeof row.content === "string" ? row.content.trim() : "",
           imageUrl: asset
             ? `${apiBaseUrl}/api/news/images/${asset.key}`
-            : imageAlias,
+            : driveFileId
+              ? `${apiBaseUrl}/api/news/drive-images/${encodeURIComponent(driveFileId)}`
+              : driveImageName
+                ? `${apiBaseUrl}/api/news/drive-images/by-name?name=${encodeURIComponent(driveImageName)}`
+                : imageAlias,
           publishedAt: toIsoDate(row.publishedAt),
           sortOrder: asNumber(row.sortOrder),
         };
@@ -1083,6 +1237,105 @@ app.put("/api/admin/oa", requireAdmin, handle(async (req, res) => {
 
 app.get("/api/admin/puzzle/config", requireAdmin, handle(async (_req, res) => {
   res.json(await getPuzzleConfig());
+}));
+
+app.get("/api/admin/puzzle/drive-images", requireAdmin, handle(async (_req, res) => {
+  try {
+    const [files, images] = await Promise.all([
+      store.listFolderImages(),
+      table("puzzleImages"),
+    ]);
+    const importedFileIds = new Set(
+      images.filter(active).map((image) => image.driveFileId)
+    );
+    res.json(
+      files.map((file) => ({
+        ...file,
+        inSheet: importedFileIds.has(file.id),
+      }))
+    );
+  } catch (error) {
+    console.error("Could not list puzzle images from Google Drive:", error);
+    const message = error instanceof Error ? error.message : "";
+    if (message.includes("GOOGLE_DRIVE_FOLDER_ID")) {
+      return res.status(503).json({
+        error: "Máy chủ chưa cấu hình thư mục Google Drive (GOOGLE_DRIVE_FOLDER_ID).",
+      });
+    }
+    if (message.startsWith("Google authentication failed")) {
+      return res.status(502).json({
+        error:
+          "Google không xác thực được tài khoản dịch vụ. Kiểm tra khóa service account trên máy chủ.",
+      });
+    }
+    const driveStatus = message.match(/Google Drive listing failed \((\d{3})\)/)?.[1];
+    if (driveStatus === "403" || driveStatus === "404") {
+      return res.status(502).json({
+        error:
+          "Không thể đọc thư mục Google Drive. Kiểm tra GOOGLE_DRIVE_FOLDER_ID và quyền truy cập của service account.",
+      });
+    }
+    return res.status(502).json({
+      error:
+        "Không tải được danh sách ảnh Google Drive. Kiểm tra cấu hình Drive và nhật ký máy chủ.",
+    });
+  }
+}));
+
+app.post("/api/admin/puzzle/drive-images/import", requireAdmin, handle(async (req, res) => {
+  const ids = req.body?.ids;
+  if (
+    !Array.isArray(ids) ||
+    ids.length < 1 ||
+    ids.length > 100 ||
+    ids.some((id) => typeof id !== "string" || !id.trim() || id.length > 256)
+  ) {
+    return res.status(400).json({ error: "Danh sách ảnh Google Drive không hợp lệ." });
+  }
+  const uniqueIds = [...new Set(ids)];
+  const driveImages = await store.listFolderImages();
+  const selectedImages = uniqueIds.map((id) =>
+    driveImages.find((image) => image.id === id)
+  );
+  if (selectedImages.some((image) => !image)) {
+    return res.status(400).json({
+      error: "Có ảnh không thuộc thư mục Drive đã cấu hình hoặc không còn tồn tại.",
+    });
+  }
+  if (selectedImages.some((image) => image.sizeBytes > 5 * 1024 * 1024)) {
+    return res.status(400).json({ error: "Dung lượng mỗi ảnh tối đa 5 MB." });
+  }
+
+  const importedCount = await serializeWrite(async () => {
+    const images = await table("puzzleImages");
+    let count = 0;
+    for (const file of selectedImages) {
+      let image = images.find((row) => row.driveFileId === file.id);
+      if (image && active(image)) continue;
+      if (image) {
+        image.isActive = true;
+        image.name = normalizeText(file.name).slice(0, 100);
+        image.mimeType = file.mimeType;
+      } else {
+        image = {
+          id: await nextId("puzzleImages", images),
+          name: normalizeText(file.name).slice(0, 100),
+          mimeType: file.mimeType,
+          driveFileId: file.id,
+          isActive: true,
+          sortOrder: images.length,
+        };
+        images.push(image);
+      }
+      count += 1;
+    }
+    await save("puzzleImages", images);
+    return count;
+  });
+  res.status(201).json({
+    importedCount,
+    config: await getPuzzleConfig(),
+  });
 }));
 
 app.put("/api/admin/puzzle/config", requireAdmin, handle(async (req, res) => {

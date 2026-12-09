@@ -33,6 +33,17 @@ function getNewsImageSrc(imageUrl: string) {
     if (apiImageKey) {
       return NEWS_IMAGE_ASSETS[`asset:${apiImageKey}`] || "";
     }
+    if (
+      /^\/api\/news\/drive-images\/(?:[A-Za-z0-9_-]+|by-name)$/.test(
+        url.pathname
+      )
+    ) {
+      const localHosts = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+      return url.protocol === "https:" ||
+        (url.protocol === "http:" && localHosts.has(url.hostname))
+        ? url.toString()
+        : "";
+    }
     if (url.hostname === "drive.google.com") {
       const driveFileId =
         url.pathname.match(/^\/file\/d\/([^/]+)/)?.[1] ||

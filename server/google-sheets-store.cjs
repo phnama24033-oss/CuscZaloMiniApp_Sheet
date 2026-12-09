@@ -421,6 +421,108 @@ class GoogleSheetsStore {
     }
     return Buffer.from(await response.arrayBuffer());
   }
+
+  async listFolderImages() {
+    if (!this.driveFolderId) {
+      throw new Error("GOOGLE_DRIVE_FOLDER_ID must be configured.");
+    }
+    const token = await this.getAccessToken();
+    const files = [];
+    let pageToken;
+    do {
+      const params = new URLSearchParams({
+        q: `'${this.driveFolderId.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}' in parents and trashed = false and mimeType contains 'image/'`,
+        pageSize: "1000",
+        orderBy: "name",
+        fields: "nextPageToken,files(id,name,mimeType,size)",
+        supportsAllDrives: "true",
+        includeItemsFromAllDrives: "true",
+      });
+      if (pageToken) params.set("pageToken", pageToken);
+      const response = await fetch(
+        `https://www.googleapis.com/drive/v3/files?${params}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !Array.isArray(result?.files)) {
+        const message =
+          typeof result?.error?.message === "string"
+            ? result.error.message.slice(0, 300)
+            : "Google Drive did not return an image list.";
+        throw new Error(
+          `Google Drive listing failed (${response.status}): ${message}`
+        );
+      }
+      files.push(...result.files);
+      pageToken = result.nextPageToken;
+    } while (pageToken);
+
+    return files
+      .filter(
+        (file) =>
+          typeof file.id === "string" &&
+          typeof file.name === "string" &&
+          ["image/png", "image/jpeg", "image/webp"].includes(file.mimeType)
+      )
+      .map((file) => ({
+        id: file.id,
+        name: file.name,
+        mimeType: file.mimeType,
+        sizeBytes: Number(file.size) || 0,
+      }));
+  }
+
+  async findImagesByName(name) {
+    const token = await this.getAccessToken();
+    const escapedName = name.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+    const files = [];
+    let pageToken;
+    do {
+      const params = new URLSearchParams({
+        q: `name = '${escapedName}' and trashed = false and mimeType contains 'image/'`,
+        pageSize: "2",
+        fields: "nextPageToken,incompleteSearch,files(id,name,mimeType,size)",
+        supportsAllDrives: "true",
+        includeItemsFromAllDrives: "true",
+        corpora: "allDrives",
+      });
+      if (pageToken) params.set("pageToken", pageToken);
+      const response = await fetch(
+        `https://www.googleapis.com/drive/v3/files?${params}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !Array.isArray(result?.files)) {
+        const message =
+          typeof result?.error?.message === "string"
+            ? result.error.message.slice(0, 300)
+            : "Google Drive did not return a file search result.";
+        throw new Error(
+          `Google Drive image search failed (${response.status}): ${message}`
+        );
+      }
+      if (result.incompleteSearch) {
+        throw new Error("Google Drive image search was incomplete.");
+      }
+      files.push(
+        ...result.files.filter(
+          (file) =>
+            typeof file.id === "string" &&
+            file.name === name &&
+            [
+              "image/jpeg",
+              "image/png",
+              "image/webp",
+              "image/gif",
+              "image/avif",
+            ].includes(file.mimeType)
+        )
+      );
+      pageToken = files.length < 2 ? result.nextPageToken : null;
+    } while (pageToken);
+
+    return files;
+  }
 }
 
 module.exports = { GoogleSheetsStore, TABLES };

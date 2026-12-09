@@ -9,6 +9,7 @@ import {
   type PlayerRecord,
   type WheelOption,
   type PuzzleGameConfig,
+  type PuzzleDriveImageOption,
   getApiBaseUrl,
 } from "@/services/api";
 import { useEffect, useState } from "react";
@@ -104,8 +105,13 @@ export default function AdminPage() {
   } | null>(null);
   const [puzzleConfig, setPuzzleConfig] = useState<PuzzleGameConfig | null>(null);
   const [puzzleCooldown, setPuzzleCooldown] = useState(600);
-  const [puzzleImageName, setPuzzleImageName] = useState("");
-  const [puzzleImageDataUrl, setPuzzleImageDataUrl] = useState("");
+  const [puzzleDriveImages, setPuzzleDriveImages] = useState<
+    PuzzleDriveImageOption[] | null
+  >(null);
+  const [selectedDriveImageIds, setSelectedDriveImageIds] = useState<string[]>(
+    []
+  );
+  const [loadingPuzzleDrive, setLoadingPuzzleDrive] = useState(false);
   const [savingPuzzle, setSavingPuzzle] = useState(false);
 
   async function loadAdminData(
@@ -369,107 +375,53 @@ export default function AdminPage() {
     }
   }
 
-  function handlePuzzleImage(event: React.ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    if (file.size > 10 * 1024 * 1024) {
-      setError("Dung lượng ảnh gốc tối đa 10 MB.");
-      event.target.value = "";
-      return;
-    }
-    const objectUrl = URL.createObjectURL(file);
-    const image = new Image();
-    image.onload = () => {
-      const canvas = document.createElement("canvas");
-      canvas.width = 480;
-      canvas.height = 640;
-      const context = canvas.getContext("2d");
-      if (!context) {
-        URL.revokeObjectURL(objectUrl);
-        setError("Không thể xử lý ảnh trên thiết bị.");
-        return;
-      }
-      const sourceRatio = image.naturalWidth / image.naturalHeight;
-      const targetRatio = canvas.width / canvas.height;
-      let sourceWidth = image.naturalWidth;
-      let sourceHeight = image.naturalHeight;
-      let sourceX = 0;
-      let sourceY = 0;
-      if (sourceRatio > targetRatio) {
-        sourceWidth = image.naturalHeight * targetRatio;
-        sourceX = (image.naturalWidth - sourceWidth) / 2;
-      } else {
-        sourceHeight = image.naturalWidth / targetRatio;
-        sourceY = (image.naturalHeight - sourceHeight) / 2;
-      }
-      context.fillStyle = "#ffffff";
-      context.fillRect(0, 0, canvas.width, canvas.height);
-      context.drawImage(
-        image,
-        sourceX,
-        sourceY,
-        sourceWidth,
-        sourceHeight,
-        0,
-        0,
-        canvas.width,
-        canvas.height
+  async function loadPuzzleDriveImages() {
+    setLoadingPuzzleDrive(true);
+    setError("");
+    try {
+      setPuzzleDriveImages(await adminApi.puzzleDriveImages(token));
+      setSelectedDriveImageIds([]);
+    } catch (requestError) {
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Không thể tải danh sách ảnh Google Drive."
       );
-      const dataUrl = canvas.toDataURL("image/jpeg", 0.78);
-      setPuzzleImageName((current) => current || file.name.replace(/\.[^.]+$/, ""));
-      setPuzzleImageDataUrl(dataUrl);
-      setError("");
-      URL.revokeObjectURL(objectUrl);
-    };
-    image.onerror = () => {
-      URL.revokeObjectURL(objectUrl);
-      setError("File không phải là ảnh hợp lệ.");
-    };
-    image.src = objectUrl;
+    } finally {
+      setLoadingPuzzleDrive(false);
+    }
   }
 
-  async function uploadPuzzleImage(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!puzzleImageDataUrl) {
-      setError("Vui lòng chọn ảnh mới.");
-      return;
-    }
-    const fileInput = event.currentTarget.querySelector<HTMLInputElement>(
-      'input[type="file"]'
-    );
+  async function importPuzzleDriveImages() {
+    if (selectedDriveImageIds.length === 0) return;
     setSavingPuzzle(true);
     setError("");
     try {
-      const result = await adminApi.uploadPuzzleImage(
+      const result = await adminApi.importPuzzleDriveImages(
         token,
-        puzzleImageName.trim(),
-        puzzleImageDataUrl
+        selectedDriveImageIds
       );
       setPuzzleConfig(result.config);
       setPuzzleCooldown(result.config.cooldownSeconds);
-      setPuzzleImageName("");
-      setPuzzleImageDataUrl("");
-      if (fileInput) fileInput.value = "";
+      setPuzzleDriveImages((current) =>
+        current?.map((image) =>
+          selectedDriveImageIds.includes(image.id)
+            ? { ...image, inSheet: true }
+            : image
+        ) ?? null
+      );
+      setSelectedDriveImageIds([]);
       openSnackbar({
         icon: true,
         type: "success",
-        text: "Đã thêm ảnh vào trò chơi xếp hình.",
+        text: `Đã thêm ${result.importedCount} ảnh vào danh sách trò chơi.`,
         duration: 4000,
       });
     } catch (requestError) {
-      const requestMessage =
+      setError(
         requestError instanceof Error
           ? requestError.message
-          : "Không thể tải ảnh lên.";
-      const isNetworkError =
-        requestError instanceof TypeError &&
-        /load failed|failed to fetch|networkerror|network request failed/i.test(
-          requestMessage
-        );
-      setError(
-        isNetworkError
-          ? "Không kết nối được máy chủ tải ảnh. Vui lòng kiểm tra kết nối, địa chỉ API và cấu hình CORS."
-          : requestMessage
+          : "Không thể thêm ảnh từ Google Drive."
       );
     } finally {
       setSavingPuzzle(false);
@@ -1183,7 +1135,7 @@ export default function AdminPage() {
                     </select>
                   </label>
                   <p className="text-xs text-gray-600">
-                    Mỗi lượt chơi chọn ngẫu nhiên từ 4 ảnh mẫu và toàn bộ ảnh đã thêm.
+                    Mỗi lượt chơi chọn ngẫu nhiên từ 4 ảnh mẫu và các ảnh đã thêm.
                   </p>
                   <button
                     type="submit"
@@ -1194,52 +1146,94 @@ export default function AdminPage() {
                   </button>
                 </form>
 
-                <form
-                  onSubmit={uploadPuzzleImage}
-                  className="mt-4 rounded-xl border border-gray-100 bg-gray-50 p-3"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="text-sm font-semibold text-gray-800">
-                      Thêm ảnh mới
-                    </p>
-                    <span className="text-right text-[10px] text-gray-500">
-                      PNG, JPG, WEBP · tối đa 10 MB
-                    </span>
-                  </div>
-                  <div className="mt-2 flex items-center gap-3">
-                    {puzzleImageDataUrl && (
-                      <img
-                        src={puzzleImageDataUrl}
-                        alt="Xem trước ảnh ghép hình"
-                        className="h-20 w-16 shrink-0 rounded-lg object-cover"
-                      />
-                    )}
-                    <input
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp"
-                      onChange={handlePuzzleImage}
-                      aria-label="Chọn ảnh ghép hình"
-                      className="min-w-0 flex-1 text-[11px] text-gray-600 file:mr-2 file:rounded-lg file:border-0 file:bg-blue-50 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-[#0068FF]"
-                    />
-                  </div>
-                  <div className="mt-2 flex gap-2">
-                    <input
-                      value={puzzleImageName}
-                      onChange={(event) => setPuzzleImageName(event.target.value)}
-                      maxLength={100}
-                      placeholder="Tên ảnh"
-                      className="h-10 min-w-0 flex-1 rounded-lg border border-gray-200 bg-white px-3 text-sm outline-none focus:border-[#0068FF]"
-                      required
-                    />
+                <div className="mt-4 rounded-xl border border-gray-100 bg-gray-50 p-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-semibold text-gray-800">
+                        Chọn ảnh từ Google Drive
+                      </p>
+                      <p className="mt-1 text-xs leading-5 text-gray-500">
+                        Tải ảnh lên thư mục Drive đã cấu hình, sau đó chọn ảnh
+                        muốn đưa vào Sheet. Hỗ trợ PNG, JPG, WEBP tối đa 5 MB.
+                      </p>
+                    </div>
                     <button
-                      type="submit"
-                      disabled={savingPuzzle || !puzzleImageDataUrl}
-                      className="h-10 shrink-0 rounded-lg border border-[#0068FF] px-3 text-sm font-semibold text-[#0068FF] disabled:opacity-50"
+                      type="button"
+                      disabled={loadingPuzzleDrive || savingPuzzle}
+                      onClick={() => void loadPuzzleDriveImages()}
+                      className="shrink-0 rounded-lg border border-[#0068FF] px-3 py-2 text-xs font-semibold text-[#0068FF] disabled:opacity-50"
                     >
-                      {savingPuzzle ? "Đang tải..." : "Thêm ảnh"}
+                      {loadingPuzzleDrive ? "Đang tải..." : "Tải danh sách"}
                     </button>
                   </div>
-                </form>
+                  {puzzleDriveImages && (
+                    <>
+                      {puzzleDriveImages.length > 0 ? (
+                        <div className="mt-3 max-h-64 space-y-2 overflow-y-auto">
+                          {puzzleDriveImages.map((image) => {
+                            const supported = [
+                              "image/png",
+                              "image/jpeg",
+                              "image/webp",
+                            ].includes(image.mimeType);
+                            const withinSizeLimit = image.sizeBytes <= 5 * 1024 * 1024;
+                            const disabled =
+                              image.inSheet || !supported || !withinSizeLimit;
+                            return (
+                              <label
+                                key={image.id}
+                                className="flex items-center gap-3 rounded-lg bg-white p-3"
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={selectedDriveImageIds.includes(image.id)}
+                                  disabled={disabled || savingPuzzle}
+                                  onChange={(event) =>
+                                    setSelectedDriveImageIds((current) =>
+                                      event.target.checked
+                                        ? [...current, image.id]
+                                        : current.filter((id) => id !== image.id)
+                                    )
+                                  }
+                                  className="h-4 w-4 accent-[#0068FF]"
+                                />
+                                <span className="min-w-0 flex-1">
+                                  <span className="block truncate text-xs font-medium text-gray-800">
+                                    {image.name}
+                                  </span>
+                                  <span className="mt-1 block text-[10px] text-gray-500">
+                                    {(image.sizeBytes / 1024).toFixed(0)} KB
+                                    {image.inSheet
+                                      ? " · Đã có trong Sheet"
+                                      : !supported
+                                        ? " · Định dạng không hỗ trợ"
+                                        : !withinSizeLimit
+                                          ? " · Vượt quá 5 MB"
+                                          : ""}
+                                  </span>
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <p className="mt-3 text-xs text-gray-500">
+                          Không tìm thấy ảnh PNG, JPG hoặc WEBP trong thư mục Drive.
+                        </p>
+                      )}
+                      <button
+                        type="button"
+                        disabled={savingPuzzle || selectedDriveImageIds.length === 0}
+                        onClick={() => void importPuzzleDriveImages()}
+                        className="mt-3 w-full rounded-lg bg-[#0068FF] px-3 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
+                      >
+                        {savingPuzzle
+                          ? "Đang thêm vào Sheet..."
+                          : `Thêm ${selectedDriveImageIds.length || ""} ảnh đã chọn vào Sheet`}
+                      </button>
+                    </>
+                  )}
+                </div>
 
                 {puzzleConfig?.images.length ? (
                   <div className="mt-4 grid grid-cols-2 gap-3">

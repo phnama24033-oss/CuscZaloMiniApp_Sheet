@@ -86,7 +86,7 @@ npm run import:school-catalog -- "D:\ThucTap\Danh mục trường THPT.xlsx"
 
 Lệnh nhập chỉ chạy khi hai tab `provinces` và `schools` đang trống; nếu đã có dữ liệu, lệnh dừng để tránh ghi đè. Chỉ dùng `--replace-existing` khi chủ động thay mới toàn bộ hai tab danh mục. Tab `majors` cần được thêm từ trang **Quản trị**. Các tab `games` và `wheelPrizes` cũng có thể cấu hình trực tiếp trong Google Sheets; không đổi tên tab hoặc hàng tiêu đề.
 
-Tin ở trang **Trang chủ** được lấy trực tiếp từ tab `news`. API tự tạo tab và hàng tiêu đề nếu chưa có. Mỗi dòng gồm `id`, `title`, `summary`, `content`, `imageUrl`, `publishedAt`, `isPublished`, `sortOrder`; chỉ bài có `isPublished` là `TRUE` mới hiển thị. Dùng `id` số duy nhất, ngày theo định dạng `YYYY-MM-DD` hoặc ISO 8601. `imageUrl` nhận URL ảnh HTTPS có thể truy cập công khai hoặc một trong các ảnh có sẵn: `asset:course-schedule-2026`, `asset:big-bang-offer`, `asset:iot-course`. Ảnh dán/chèn trực tiếp vào ô không được API đọc; hãy điền URL ảnh vào `imageUrl`. Có thể đăng/sửa tin trực tiếp trong Google Sheets.
+Tin ở trang **Trang chủ** được lấy trực tiếp từ tab `news`. API tự tạo tab và hàng tiêu đề nếu chưa có. Mỗi dòng gồm `id`, `title`, `summary`, `content`, `imageUrl`, `publishedAt`, `isPublished`, `sortOrder`; chỉ bài có `isPublished` là `TRUE` mới hiển thị. Dùng `id` số duy nhất, ngày theo định dạng `YYYY-MM-DD` hoặc ISO 8601. `imageUrl` nhận URL ảnh HTTPS công khai, link chia sẻ ảnh Google Drive, tên file ảnh chính xác trong Drive (ví dụ `uu-dai.jpg`) hoặc một trong các ảnh có sẵn: `asset:course-schedule-2026`, `asset:big-bang-offer`, `asset:iot-course`. Ảnh Drive được tải qua API để hiển thị ổn định trong Mini App. Nếu dùng tên file, file phải được chia sẻ với Service Account và tên phải duy nhất trong Drive mà tài khoản này truy cập được. Ảnh dán/chèn trực tiếp vào ô không được API đọc; hãy điền URL hoặc tên file vào `imageUrl`. Có thể đăng/sửa tin trực tiếp trong Google Sheets.
 
 Trang **Game** hiển thị danh sách trò chơi; người đăng ký được chuyển tới OA tuyển sinh ngay sau khi lưu đăng ký thành công. Khi quay lại Mini App, ứng dụng mở danh sách game. Màn hình đăng ký nằm tại nút **Đăng ký tư vấn** trên trang chủ.
 
@@ -199,6 +199,8 @@ Vòng quay SVG được tích hợp như một hoạt động Mini Game nhằm t
 Server tạo kết quả và lưu lượt chơi trong các tab Sheets. Mỗi học sinh chỉ có một lượt quay cho game vòng quay. Có thể tùy chỉnh danh sách phần thưởng; vòng quay hỗ trợ tối đa 12 ô và cần giữ ít nhất 2 ô.
 
 Trò chơi xếp hình có hai cấp: ghép 3 × 3 trong 30 giây và ghép 3 × 4 trong 45 giây. Sau khi thắng hoặc thua, mỗi cấp có thể chơi lại sau 10 phút; cấp 2 chỉ mở sau khi hoàn thành cấp 1. Lượt chơi và kết quả được lưu ở bảng `puzzle_plays`.
+
+Để thêm ảnh ghép hình, tải trước ảnh PNG, JPG hoặc WEBP (tối đa 5 MB mỗi ảnh) vào thư mục Drive được cấu hình bởi `GOOGLE_DRIVE_FOLDER_ID`. Trong trang **Quản trị** > **Cấu hình trò chơi xếp hình**, chọn **Tải danh sách**, đánh dấu các ảnh muốn sử dụng rồi thêm vào Sheet. Service Account cần có quyền truy cập thư mục; chỉ ảnh được chọn mới được ghi vào tab `puzzleImages`.
 
 ### 4. Thay đổi tài nguyên (Assets)
 

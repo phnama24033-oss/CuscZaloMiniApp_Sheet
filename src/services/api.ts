@@ -130,6 +130,14 @@ export interface PuzzleImageOption {
   url: string;
 }
 
+export interface PuzzleDriveImageOption {
+  id: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  inSheet: boolean;
+}
+
 export interface PuzzleGameConfig {
   cooldownSeconds: number;
   selectedImageId: number | null;
@@ -521,6 +529,24 @@ export const adminApi = {
       headers: { Authorization: `Bearer ${token}` },
     });
   },
+  puzzleDriveImages(token: string) {
+    return apiRequest<PuzzleDriveImageOption[]>(
+      "/api/admin/puzzle/drive-images",
+      {
+        headers: { Authorization: `Bearer ${token}` },
+      }
+    );
+  },
+  importPuzzleDriveImages(token: string, ids: string[]) {
+    return apiRequest<{
+      importedCount: number;
+      config: PuzzleGameConfig;
+    }>("/api/admin/puzzle/drive-images/import", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ ids }),
+    });
+  },
   updatePuzzleConfig(
     token: string,
     cooldownSeconds: number,
@@ -530,18 +556,6 @@ export const adminApi = {
       method: "PUT",
       headers: { Authorization: `Bearer ${token}` },
       body: JSON.stringify({ cooldownSeconds, selectedImageId }),
-    });
-  },
-  uploadPuzzleImage(token: string, name: string, dataUrl: string) {
-    return apiRequest<{
-      id: number;
-      name: string;
-      url: string;
-      config: PuzzleGameConfig;
-    }>("/api/admin/puzzle/images", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ name, dataUrl }),
     });
   },
   deletePuzzleImage(token: string, id: number) {
